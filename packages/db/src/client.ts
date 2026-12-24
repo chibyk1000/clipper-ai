@@ -61,9 +61,31 @@ export function getDatabaseUrl(): string {
 
 export function getPool(): Pool {
   if (!globalForDb.clipperPool) {
+    let connectionString = getDatabaseUrl();
+    let isLocal = true;
+    let disableSsl = false;
+    let servername: string | undefined;
+    try {
+      const parsed = new URL(connectionString);
+      const host = parsed.hostname.toLowerCase();
+      isLocal = host === "localhost" || host === "127.0.0.1" || host === "::1";
+      disableSsl = parsed.searchParams.get("sslmode") === "disable";
+      if (!isLocal && !disableSsl) {
+        servername = parsed.hostname;
+        // Remove sslmode from URL so pg-connection-string doesn't override ssl.rejectUnauthorized
+        parsed.searchParams.delete("sslmode");
+        connectionString = parsed.toString();
+      }
+    } catch {
+      isLocal = true;
+    }
+
     globalForDb.clipperPool = new Pool({
-      connectionString: getDatabaseUrl(),
+      connectionString,
       max: 10,
+      ...(isLocal || disableSsl
+        ? {}
+        : { ssl: { rejectUnauthorized: false, ...(servername ? { servername } : {}) } }),
     });
   }
   return globalForDb.clipperPool;
