@@ -9,8 +9,10 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   password_hash TEXT NOT NULL,
+  is_admin BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS sessions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -274,8 +276,8 @@ CREATE TABLE IF NOT EXISTS faceless_shorts (
   template TEXT NOT NULL,
   topic_or_script TEXT NOT NULL,
   generated_script TEXT,
-  video_model_id TEXT NOT NULL DEFAULT 'seedance-2.5',
-  image_model_id TEXT NOT NULL DEFAULT 'nano-banana-2',
+  video_model_id TEXT NOT NULL DEFAULT 'wan-2.2',
+  image_model_id TEXT NOT NULL DEFAULT 'flux-schnell',
   voice_preset TEXT NOT NULL DEFAULT 'hype_male',
   caption_preset TEXT NOT NULL DEFAULT 'hormozi_pop',
   duration_seconds INTEGER NOT NULL DEFAULT 20,
@@ -293,8 +295,10 @@ CREATE INDEX IF NOT EXISTS faceless_shorts_workspace_idx ON faceless_shorts(work
 
 async function ensureDatabaseExists(): Promise<void> {
   const dbUrl = new URL(getDatabaseUrl());
+  const host = dbUrl.hostname.toLowerCase();
+  const isLocal = host === "localhost" || host === "127.0.0.1" || host === "::1";
   const dbName = dbUrl.pathname.replace(/^\//, "");
-  if (!dbName || dbName === "postgres") return;
+  if (!isLocal || !dbName || dbName === "postgres") return;
 
   const adminUrl = new URL(dbUrl.toString());
   adminUrl.pathname = "/postgres";
@@ -309,6 +313,8 @@ async function ensureDatabaseExists(): Promise<void> {
       await adminPool.query(`CREATE DATABASE "${safeName}"`);
       console.log(`[db] Created database "${dbName}".`);
     }
+  } catch (err) {
+    console.warn("[db] Skipping auto-CREATE DATABASE:", (err as Error).message);
   } finally {
     await adminPool.end();
   }

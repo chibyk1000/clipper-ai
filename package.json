@@ -9,6 +9,7 @@
     "test": "turbo run test",
     "db:bootstrap": "pnpm --filter @clipper/db bootstrap",
     "db:seed": "pnpm --filter @clipper/db seed",
+    "db:seed-admin": "pnpm --filter @clipper/db seed-admin",
     "worker:dev": "PYTHONPATH=services/ai-worker services/ai-worker/.venv/bin/python -m src.worker",
     "worker:seed-memes": "PYTHONPATH=services/ai-worker services/ai-worker/.venv/bin/python -m src.seed_memes",
     "worker:test": "PYTHONPATH=services/ai-worker services/ai-worker/.venv/bin/pytest services/ai-worker/tests -v",

@@ -13,7 +13,8 @@
     "build": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "bootstrap": "tsx src/bootstrap.ts",
-    "seed": "tsx src/seed.ts"
+    "seed": "tsx src/seed.ts",
+    "seed-admin": "tsx src/seed-admin.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.38.4",

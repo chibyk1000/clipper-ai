@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut } from "lucide-react";
+import { LogOut, ShieldCheck } from "lucide-react";
 import { formatSecondsAsMinutes } from "@clipper/shared";
 
 interface TopNavProps {
@@ -11,6 +11,7 @@ interface TopNavProps {
   workspaceName: string;
   planTier: string;
   creditBalanceSeconds: number;
+  isAdmin?: boolean;
 }
 
 const NAV_ITEMS = [
@@ -28,6 +29,7 @@ const NAV_ITEMS = [
 export function TopNav({
   userName,
   creditBalanceSeconds,
+  isAdmin = false,
 }: TopNavProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -128,8 +130,23 @@ export function TopNav({
           })}
         </nav>
 
-        {/* Right live credits badge + user logout */}
+        {/* Right live credits badge + optional Admin link + user logout */}
         <div className="ml-auto flex items-center gap-2.5">
+          {isAdmin && (
+            <Link
+              href="/admin"
+              className={`flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition ${
+                pathname.startsWith("/admin")
+                  ? "border-[#53FC18] bg-[#53FC18]/15 text-[#53FC18]"
+                  : "border-[#53FC18]/40 bg-[#53FC18]/10 text-[#53FC18] hover:bg-[#53FC18]/20"
+              }`}
+              title="Super Admin Console"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Admin</span>
+            </Link>
+          )}
+
           <Link
             href="/dashboard/billing"
             className="flex h-9 items-center gap-2 rounded-full px-2.5 text-[13px] text-[var(--soft)] transition hover:text-white"

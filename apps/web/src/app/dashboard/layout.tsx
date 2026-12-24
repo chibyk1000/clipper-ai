@@ -19,6 +19,7 @@ export default async function DashboardLayout({
         workspaceName={auth.workspace.name}
         planTier={auth.workspace.planTier}
         creditBalanceSeconds={auth.workspace.creditBalanceSeconds}
+        isAdmin={auth.user.isAdmin}
       />
       <main className="mx-auto max-w-[1260px] px-6 py-10">{children}</main>
     </div>

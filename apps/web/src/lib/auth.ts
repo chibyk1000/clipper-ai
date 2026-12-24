@@ -67,6 +67,7 @@ export interface AuthContext {
     id: string;
     email: string;
     name: string;
+    isAdmin: boolean;
   };
   workspace: {
     id: string;
@@ -75,6 +76,16 @@ export interface AuthContext {
     planTier: string;
     creditBalanceSeconds: number;
   };
+}
+
+function isEmailInAdminEnv(email: string): boolean {
+  const raw = process.env.ADMIN_EMAILS ?? "";
+  if (!raw.trim()) return false;
+  const list = raw
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return list.includes(email.trim().toLowerCase());
 }
 
 export async function getAuthContext(): Promise<AuthContext | null> {
@@ -88,6 +99,7 @@ export async function getAuthContext(): Promise<AuthContext | null> {
       userId: users.id,
       email: users.email,
       name: users.name,
+      isAdmin: users.isAdmin,
       workspaceId: workspaces.id,
       workspaceName: workspaces.name,
       workspaceSlug: workspaces.slug,
@@ -109,6 +121,7 @@ export async function getAuthContext(): Promise<AuthContext | null> {
       id: row.userId,
       email: row.email,
       name: row.name,
+      isAdmin: Boolean(row.isAdmin) || isEmailInAdminEnv(row.email),
     },
     workspace: {
       id: row.workspaceId,
@@ -120,6 +133,12 @@ export async function getAuthContext(): Promise<AuthContext | null> {
   };
 }
 
+export async function requireAdminContext(): Promise<AuthContext | null> {
+  const auth = await getAuthContext();
+  if (!auth || !auth.user.isAdmin) return null;
+  return auth;
+}
+
 export async function createUserWithWorkspace(params: {
   email: string;
   name: string;
@@ -127,6 +146,7 @@ export async function createUserWithWorkspace(params: {
 }): Promise<{ userId: string; workspaceId: string }> {
   const normalizedEmail = params.email.trim().toLowerCase();
   const passwordHash = hashPassword(params.password);
+  const envAdmin = isEmailInAdminEnv(normalizedEmail);
 
   const [user] = await db
     .insert(users)
@@ -134,19 +154,21 @@ export async function createUserWithWorkspace(params: {
       email: normalizedEmail,
       name: params.name.trim(),
       passwordHash,
+      isAdmin: envAdmin,
     })
     .returning();
 
   const slugBase = normalizedEmail.split("@")[0].replace(/[^a-z0-9]+/g, "-").slice(0, 24);
   const slug = `${slugBase || "creator"}-${crypto.randomBytes(3).toString("hex")}`;
+  const startingSeconds = envAdmin ? 60 * 100000 : 3600;
 
   const [workspace] = await db
     .insert(workspaces)
     .values({
       name: `${params.name.trim()}'s Studio`,
       slug,
-      planTier: "free",
-      creditBalanceSeconds: 3600, // 60 free minutes on signup
+      planTier: envAdmin ? "agency" : "free",
+      creditBalanceSeconds: startingSeconds,
     })
     .returning();
 
@@ -159,8 +181,10 @@ export async function createUserWithWorkspace(params: {
   await db.insert(creditLedger).values({
     workspaceId: workspace.id,
     type: "grant",
-    deltaSeconds: 3600,
-    note: "Welcome grant: 60 free processing minutes",
+    deltaSeconds: startingSeconds,
+    note: envAdmin
+      ? "Super Admin unlimited workspace allocation"
+      : "Welcome grant: 60 free processing minutes",
     idempotencyKey: `welcome-grant:${workspace.id}`,
   });
 
