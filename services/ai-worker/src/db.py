@@ -4,6 +4,7 @@ import json
 import uuid
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import psycopg
 from psycopg.rows import dict_row
@@ -12,9 +13,32 @@ if TYPE_CHECKING:
     from .models.meme_director import MemeAssetRecord
 
 
+def _normalize_pg_url(database_url: str) -> str:
+    """
+    Ensure remote cloud Postgres (Supabase pooler, Neon, etc.) uses sslmode=require
+    instead of verify-full/verify-ca (avoids Supabase intermediate CA verify errors).
+    """
+    try:
+        parsed = urlparse(database_url)
+        host = (parsed.hostname or "").lower()
+        is_local = host in ("", "localhost", "127.0.0.1", "::1")
+        if is_local:
+            return database_url
+        params = dict(parse_qsl(parsed.query, keep_blank_values=True))
+        if params.get("sslmode") != "disable":
+            params["sslmode"] = "require"
+            # Prevent libpq from silently upgrading sslmode=require to verify-ca if ~/.postgresql/root.crt exists
+            params.setdefault("sslrootcert", "/nonexistent")
+        return urlunparse(parsed._replace(query=urlencode(params)))
+    except Exception:
+        return database_url
+
+
 @contextmanager
 def get_conn(database_url: str) -> Iterator[psycopg.Connection]:
-    with psycopg.connect(database_url, row_factory=dict_row) as conn:
+    # prepare_threshold=None ensures compatibility with Supabase Transaction Pooler (port 6543)
+    conn_str = _normalize_pg_url(database_url)
+    with psycopg.connect(conn_str, row_factory=dict_row, prepare_threshold=None) as conn:
         yield conn
 
 

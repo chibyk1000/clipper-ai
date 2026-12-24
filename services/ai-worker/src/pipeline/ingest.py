@@ -57,6 +57,8 @@ def ingest_source_media(
         "--ffmpeg-location",
         str(Path(ffmpeg_bin).parent),
         "--no-playlist",
+        "--concurrent-fragments",
+        "4",
         "-f",
         f"bestvideo[height<={max_height}][ext=mp4]+bestaudio[ext=m4a]/best[height<={max_height}][ext=mp4]/best",
         "--merge-output-format",

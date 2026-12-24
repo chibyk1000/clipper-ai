@@ -140,14 +140,16 @@ def run_gpu_job(job_type: str, target_id: str) -> dict:
 @app.function(image=image, secrets=[ENV_SECRET])
 @modal.fastapi_endpoint(method="POST")
 def dispatch(payload: dict) -> dict:
+    from fastapi import HTTPException
+
     expected = os.getenv("MODAL_WEBHOOK_SECRET", "").strip()
     if expected and payload.get("secret") != expected:
-        return {"error": "Unauthorized"}
+        raise HTTPException(status_code=401, detail="Unauthorized")
 
     job_type = str(payload.get("jobType") or "process_project")
     target_id = str(payload.get("targetId") or "")
     if not target_id:
-        return {"error": "Missing targetId"}
+        raise HTTPException(status_code=400, detail="Missing targetId")
 
     run_gpu_job.spawn(job_type, target_id)
     return {"accepted": True, "jobType": job_type, "targetId": target_id}
