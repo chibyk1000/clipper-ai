@@ -32,7 +32,9 @@ export function FacelessStudioClient({ initialShorts }: { initialShorts: Faceles
   const [template, setTemplate] = useState<FacelessTemplate>("video_story");
   const [title, setTitle] = useState("");
   const [topicOrScript, setTopicOrScript] = useState("");
-  const [videoModelId, setVideoModelId] = useState<"wan-2.2" | "ltx-video">("wan-2.2");
+  const [videoModelId, setVideoModelId] = useState<
+    "wan-2.2" | "ltx-video" | "seedance-2.5" | "kling-4.0" | "wan-3"
+  >("wan-2.2");
   const [voicePreset, setVoicePreset] = useState<"hype_male" | "story_narrator" | "calm_female" | "meme_chaotic">("hype_male");
   const [captionPreset, setCaptionPreset] = useState<CaptionPresetId>("hormozi_pop");
   const [durationSeconds, setDurationSeconds] = useState(18);
@@ -151,11 +153,18 @@ export function FacelessStudioClient({ initialShorts }: { initialShorts: Faceles
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <select
             value={videoModelId}
-            onChange={(e) => setVideoModelId(e.target.value as "wan-2.2" | "ltx-video")}
+            onChange={(e) =>
+              setVideoModelId(
+                e.target.value as "wan-2.2" | "ltx-video" | "seedance-2.5" | "kling-4.0" | "wan-3"
+              )
+            }
             className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-semibold text-white"
           >
             <option value="wan-2.2">Video: Wan 2.2 5B (Open Source · 720p)</option>
             <option value="ltx-video">Video: LTX-Video (Open Source · Fast 480p)</option>
+            <option value="seedance-2.5">Video: Seedance 2.5 (Runware · 480p)</option>
+            <option value="kling-4.0">Video: Kling 4.0 (Runware · 720p)</option>
+            <option value="wan-3">Video: Wan 3 (Runware · 720p)</option>
           </select>
 
           <select

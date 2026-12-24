@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Tuple
@@ -54,6 +55,151 @@ GOOGLE_IMAGE_MODELS = {
     "nano-banana-pro": "gemini-3-pro-image-preview",
     "nano-banana-2": "gemini-2.5-flash-image-preview",
 }
+
+RUNWARE_API_URL = "https://api.runware.ai/v1"
+
+RUNWARE_IMAGE_MODELS = {
+    "flux-schnell": "runware:100@1",
+    "nano-banana-pro": "google:nano-banana@3",
+    "nano-banana-2": "google:nano-banana@2.1",
+}
+
+RUNWARE_VIDEO_MODELS = {
+    "seedance-2.5": "bytedance:seedance@2.5-flash",
+    "kling-4.0": "klingai:kling-video@4.0",
+    "wan-3": "alibaba:happywan@0",
+    "wan-2.2": "alibaba:wan@2.2",
+    "ltx-video": "lightricks:ltx@video",
+}
+
+
+def _resolve_runware_air(model_id: str, kind: str) -> Optional[str]:
+    env_key = f"RUNWARE_MODEL_{model_id.upper().replace('-', '_').replace('.', '_')}"
+    override = os.getenv(env_key, "").strip()
+    if override:
+        return override
+    table = RUNWARE_IMAGE_MODELS if kind == "image" else RUNWARE_VIDEO_MODELS
+    return table.get(model_id)
+
+
+def _try_runware_image_generation(
+    model_id: str,
+    prompt: str,
+    width: int,
+    height: int,
+    out_png: Path,
+    api_key: str,
+) -> Optional[str]:
+    """Generate an image via Runware Serverless REST API (https://api.runware.ai/v1)."""
+    if not api_key:
+        return None
+    air_model = _resolve_runware_air(model_id, "image")
+    if not air_model:
+        return None
+
+    # Runware imageInference expects width/height in multiples of 64 (512..2048)
+    rw_w = min(2048, max(512, (width // 64) * 64))
+    rw_h = min(2048, max(512, (height // 64) * 64))
+    task_uuid = str(uuid.uuid4())
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    payload = [
+        {
+            "taskType": "imageInference",
+            "taskUUID": task_uuid,
+            "model": air_model,
+            "positivePrompt": prompt,
+            "width": rw_w,
+            "height": rw_h,
+            "outputType": "URL",
+            "outputFormat": "PNG",
+            "numberResults": 1,
+        }
+    ]
+    try:
+        resp = httpx.post(RUNWARE_API_URL, headers=headers, json=payload, timeout=90.0)
+        resp.raise_for_status()
+        items = resp.json().get("data") or []
+        for item in items:
+            image_url = item.get("imageURL")
+            if image_url:
+                img_bytes = httpx.get(image_url, timeout=60.0).content
+                out_png.write_bytes(img_bytes)
+                return f"runware-{model_id}"
+    except Exception:
+        return None
+    return None
+
+
+def _try_runware_video_generation(
+    model_id: str,
+    prompt: str,
+    width: int,
+    height: int,
+    duration_seconds: int,
+    out_mp4: Path,
+    api_key: str,
+) -> Optional[str]:
+    """Generate a video via Runware Serverless Async Video API + getResponse polling."""
+    if not api_key:
+        return None
+    air_model = _resolve_runware_air(model_id, "video")
+    if not air_model:
+        return None
+
+    task_uuid = str(uuid.uuid4())
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    submit_payload = [
+        {
+            "taskType": "videoInference",
+            "taskUUID": task_uuid,
+            "deliveryMethod": "async",
+            "model": air_model,
+            "positivePrompt": prompt,
+            "duration": max(4, min(10, int(duration_seconds))),
+            "width": (width // 16) * 16,
+            "height": (height // 16) * 16,
+            "outputType": "URL",
+            "outputFormat": "MP4",
+            "numberResults": 1,
+        }
+    ]
+    try:
+        submit = httpx.post(RUNWARE_API_URL, headers=headers, json=submit_payload, timeout=45.0)
+        submit.raise_for_status()
+
+        # Check if Runware returned videoURL immediately; otherwise poll getResponse
+        initial_items = submit.json().get("data") or []
+        for item in initial_items:
+            if item.get("videoURL"):
+                out_mp4.write_bytes(httpx.get(item["videoURL"], timeout=120.0).content)
+                return f"runware-{model_id}"
+
+        poll_payload = [{"taskType": "getResponse", "taskUUID": task_uuid}]
+        for _ in range(90):
+            time.sleep(3)
+            poll = httpx.post(RUNWARE_API_URL, headers=headers, json=poll_payload, timeout=30.0)
+            poll.raise_for_status()
+            body = poll.json()
+            if body.get("errors"):
+                return None
+            for item in body.get("data") or []:
+                status = str(item.get("status") or "").lower()
+                if item.get("videoURL") or status == "success":
+                    vid_url = item.get("videoURL")
+                    if vid_url:
+                        out_mp4.write_bytes(httpx.get(vid_url, timeout=120.0).content)
+                        return f"runware-{model_id}"
+                if status in ("error", "failed", "cancelled"):
+                    return None
+    except Exception:
+        return None
+    return None
 
 
 def _resolve_dims(resolution: str, aspect_ratio: str) -> Tuple[int, int]:
@@ -403,12 +549,23 @@ def generate_ai_media(
     width, height = _resolve_dims(resolution, aspect_ratio)
     ffmpeg_bin, _ = resolve_ffmpeg_binaries()
 
+    runware_key = os.getenv("RUNWARE_API_KEY", "").strip()
+
     if kind == "image":
         out_png = work_dir / f"{model_id}.png"
         thumb_jpg = work_dir / f"{model_id}_thumb.jpg"
         provider = None
         if model_id == "flux-schnell":
             provider = _try_self_hosted_flux(prompt, width, height, out_png)
+        if not provider and runware_key:
+            provider = _try_runware_image_generation(
+                model_id=model_id,
+                prompt=prompt,
+                width=width,
+                height=height,
+                out_png=out_png,
+                api_key=runware_key,
+            )
         if not provider:
             provider = _try_google_nano_banana(model_id, prompt, out_png, config.gemini_api_key)
         if not provider:
@@ -431,7 +588,7 @@ def generate_ai_media(
             height=height,
         )
 
-    # Video generation (Self-hosted Wan 2.2 / LTX-Video on GPU -> optional fal.ai -> Sandbox MP4)
+    # Video generation (Self-hosted Wan 2.2 / LTX-Video on GPU -> Runware Serverless -> fal.ai -> Sandbox MP4)
     out_mp4 = work_dir / f"{model_id}.mp4"
     thumb_jpg = work_dir / f"{model_id}_thumb.jpg"
     provider = None
@@ -444,6 +601,16 @@ def generate_ai_media(
             duration_seconds=duration_seconds,
             out_mp4=out_mp4,
             reference_image=reference_image,
+        )
+    if not provider and runware_key:
+        provider = _try_runware_video_generation(
+            model_id=model_id,
+            prompt=prompt,
+            width=width,
+            height=height,
+            duration_seconds=duration_seconds,
+            out_mp4=out_mp4,
+            api_key=runware_key,
         )
     if not provider:
         fal_key = os.getenv("FAL_KEY", "").strip()
