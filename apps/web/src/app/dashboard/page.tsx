@@ -19,6 +19,7 @@ import { formatSecondsAsMinutes } from "@clipper/shared";
 import { getAuthContext } from "@/lib/auth";
 import { CreateProjectForm } from "@/components/CreateProjectForm";
 import { StopProjectButton } from "@/components/StopProjectButton";
+import { DeleteProjectButton } from "@/components/DeleteProjectButton";
 
 export default async function DashboardHomePage() {
   const auth = await getAuthContext();
@@ -307,6 +308,7 @@ export default async function DashboardHomePage() {
                             View
                             <ArrowUpRight className="h-3.5 w-3.5" />
                           </Link>
+                          <DeleteProjectButton projectId={p.id} projectTitle={p.title} />
                         </div>
                       </td>
                     </tr>

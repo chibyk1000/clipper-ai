@@ -9,7 +9,7 @@ import {
   hypeEvents,
 } from "@clipper/db";
 import { getAuthContext } from "@/lib/auth";
-import { getMediaPublicUrl } from "@/lib/storage";
+import { getMediaPublicUrl, deleteStoredObjects } from "@/lib/storage";
 
 export async function GET(
   _req: Request,
@@ -90,9 +90,33 @@ export async function DELETE(
   if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await context.params;
+  const [project] = await db
+    .select()
+    .from(projects)
+    .where(and(eq(projects.id, id), eq(projects.workspaceId, auth.workspace.id)))
+    .limit(1);
+
+  if (!project) {
+    return NextResponse.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const clipRows = await db
+    .select({
+      videoR2Key: clips.videoR2Key,
+      thumbnailR2Key: clips.thumbnailR2Key,
+    })
+    .from(clips)
+    .where(eq(clips.projectId, project.id));
+
   await db
     .delete(projects)
     .where(and(eq(projects.id, id), eq(projects.workspaceId, auth.workspace.id)));
+
+  await deleteStoredObjects([
+    project.sourceR2Key,
+    project.transcriptR2Key,
+    ...clipRows.flatMap((c) => [c.videoR2Key, c.thumbnailR2Key]),
+  ]);
 
   return NextResponse.json({ ok: true });
 }

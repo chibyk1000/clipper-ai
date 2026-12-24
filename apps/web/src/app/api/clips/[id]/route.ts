@@ -4,7 +4,7 @@ import { db, clips, projects, clipMemeInserts, memeAssets } from "@clipper/db";
 import { UpdateClipSchema } from "@clipper/shared";
 import { getAuthContext } from "@/lib/auth";
 import { enqueueClipRerender } from "@/lib/queue";
-import { getMediaPublicUrl } from "@/lib/storage";
+import { getMediaPublicUrl, deleteStoredObjects } from "@/lib/storage";
 
 export async function GET(
   _req: Request,
@@ -142,4 +142,30 @@ export async function PATCH(
   }
 
   return NextResponse.json({ ok: true, rerendering: parsed.data.triggerRerender });
+}
+
+export async function DELETE(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const auth = await getAuthContext();
+  if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { id } = await context.params;
+  const rows = await db
+    .select({ clip: clips, project: projects })
+    .from(clips)
+    .innerJoin(projects, eq(clips.projectId, projects.id))
+    .where(and(eq(clips.id, id), eq(projects.workspaceId, auth.workspace.id)))
+    .limit(1);
+
+  const row = rows[0];
+  if (!row) {
+    return NextResponse.json({ error: "Clip not found" }, { status: 404 });
+  }
+
+  await db.delete(clips).where(eq(clips.id, id));
+  await deleteStoredObjects([row.clip.videoR2Key, row.clip.thumbnailR2Key]);
+
+  return NextResponse.json({ ok: true });
 }

@@ -9,6 +9,7 @@ import {
   type ClipItem,
   type MemeAssetOption,
 } from "@/components/ClipStudioCard";
+import { DeleteProjectButton } from "@/components/DeleteProjectButton";
 
 interface ProjectDetailPayload {
   project: {
@@ -269,6 +270,12 @@ export function ProjectDetailClient({
             <option value="score">Sort by score</option>
             <option value="time">Sort by timeline</option>
           </select>
+
+          <DeleteProjectButton
+            projectId={project.id}
+            projectTitle={project.title}
+            redirectToDashboard
+          />
         </div>
       </div>
 

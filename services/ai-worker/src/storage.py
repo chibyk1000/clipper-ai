@@ -4,8 +4,20 @@ import json
 import shutil
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from .config import WorkerConfig
+
+
+def _clean_s3_endpoint(raw_endpoint: str, bucket: str) -> str:
+    """Strip accidental trailing /<bucket> suffix copied from Cloudflare R2 token page."""
+    if not raw_endpoint:
+        return raw_endpoint
+    parsed = urlparse(raw_endpoint.strip())
+    path = parsed.path.rstrip("/")
+    if bucket and path == f"/{bucket}":
+        return f"{parsed.scheme}://{parsed.netloc}"
+    return raw_endpoint.strip().rstrip("/")
 
 
 class StorageClient:
@@ -18,9 +30,10 @@ class StorageClient:
         if self.backend == "s3":
             import boto3  # type: ignore
 
+            endpoint_url = _clean_s3_endpoint(config.s3_endpoint, config.s3_bucket)
             self._s3 = boto3.client(
                 "s3",
-                endpoint_url=config.s3_endpoint,
+                endpoint_url=endpoint_url,
                 region_name=config.s3_region,
                 aws_access_key_id=config.s3_access_key_id,
                 aws_secret_access_key=config.s3_secret_access_key,

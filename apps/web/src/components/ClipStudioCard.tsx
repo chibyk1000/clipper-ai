@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { Download, Share2, Check, Play, Loader2, SmilePlus } from "lucide-react";
+import { Download, Share2, Check, Play, Loader2, SmilePlus, Trash2 } from "lucide-react";
 import type { LayoutMode, MemeInsertMode } from "@clipper/shared";
 
 export interface MemeAssetOption {
@@ -61,8 +61,24 @@ function formatDur(ms: number): string {
   return `${m}:${rem.toString().padStart(2, "0")}`;
 }
 
-export function ClipStudioCard({ clip }: Props) {
+export function ClipStudioCard({ clip, onRefresh }: Props) {
   const thumbRef = useRef<HTMLDivElement | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  async function handleDeleteClip() {
+    if (!confirm(`Delete clip "${clip.title}"? This removes it from storage permanently.`)) {
+      return;
+    }
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/clips/${clip.id}`, { method: "DELETE" });
+      if (res.ok) {
+        onRefresh();
+      }
+    } finally {
+      setDeleting(false);
+    }
+  }
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
@@ -291,6 +307,19 @@ export function ClipStudioCard({ clip }: Props) {
               <Check className="h-3.5 w-3.5 text-[#53FC18]" />
             ) : (
               <Share2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={handleDeleteClip}
+            title="Delete clip"
+            className="inline-flex h-10 items-center justify-center rounded-full border border-rose-500/35 bg-rose-500/10 px-3 text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
+          >
+            {deleting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="h-3.5 w-3.5" />
             )}
           </button>
         </div>
