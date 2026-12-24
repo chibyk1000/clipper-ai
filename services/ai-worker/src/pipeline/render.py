@@ -407,7 +407,7 @@ def render_vertical_clip_with_memes(
         base_chain = "[0:v]" + (",".join(vf_parts) if vf_parts else "null") + "[v_txt]"
         # Scale proportionally to target width while capping extreme vertical height
         img_chain = (
-            f"[1:v]scale='min({wm_w},iw*{max_h}/max(ih,1))':-2,"
+            f"[1:v]scale={wm_w}:{max_h}:force_original_aspect_ratio=decrease:flags=lanczos,"
             f"format=rgba,colorchannelmixer=aa={opacity:.2f}[c_img]"
         )
         ov_chain = (
