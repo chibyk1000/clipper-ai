@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getAuthContext } from "@/lib/auth";
-import { TopNav } from "@/components/TopNav";
+import { DashboardShell } from "@/components/DashboardShell";
 
 export default async function DashboardLayout({
   children,
@@ -13,15 +13,15 @@ export default async function DashboardLayout({
   }
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-      <TopNav
-        userName={auth.user.name}
-        workspaceName={auth.workspace.name}
-        planTier={auth.workspace.planTier}
-        creditBalanceSeconds={auth.workspace.creditBalanceSeconds}
-        isAdmin={auth.user.isAdmin}
-      />
-      <main className="mx-auto max-w-[1260px] px-6 py-10">{children}</main>
-    </div>
+    <DashboardShell
+      userName={auth.user.name}
+      userEmail={auth.user.email}
+      workspaceName={auth.workspace.name}
+      planTier={auth.workspace.planTier}
+      creditBalanceSeconds={auth.workspace.creditBalanceSeconds}
+      isAdmin={auth.user.isAdmin}
+    >
+      {children}
+    </DashboardShell>
   );
 }

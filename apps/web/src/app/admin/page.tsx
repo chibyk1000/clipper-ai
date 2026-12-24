@@ -12,7 +12,7 @@ import {
   memeAssets,
 } from "@clipper/db";
 import { getAuthContext } from "@/lib/auth";
-import { TopNav } from "@/components/TopNav";
+import { DashboardShell } from "@/components/DashboardShell";
 import { AdminPanelClient } from "@/components/AdminPanelClient";
 
 export const dynamic = "force-dynamic";
@@ -140,16 +140,15 @@ export default async function AdminPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-      <TopNav
-        userName={auth.user.name}
-        workspaceName={auth.workspace.name}
-        planTier={auth.workspace.planTier}
-        creditBalanceSeconds={auth.workspace.creditBalanceSeconds}
-        isAdmin={true}
-      />
-      <main className="mx-auto max-w-[1260px] px-6 py-10">
-        <AdminPanelClient
+    <DashboardShell
+      userName={auth.user.name}
+      userEmail={auth.user.email}
+      workspaceName={auth.workspace.name}
+      planTier={auth.workspace.planTier}
+      creditBalanceSeconds={auth.workspace.creditBalanceSeconds}
+      isAdmin={true}
+    >
+      <AdminPanelClient
           currentAdminId={auth.user.id}
           stats={{
             users: userCountRow?.count ?? 0,
@@ -215,7 +214,6 @@ export default async function AdminPage() {
             createdAt: m.createdAt.toISOString(),
           }))}
         />
-      </main>
-    </div>
+    </DashboardShell>
   );
 }
