@@ -41,15 +41,19 @@ base_cpu_image = (
         "libglib2.0-0",
         "espeak-ng",
         "libsndfile1",
+        "curl",
+        "unzip",
         "nodejs",
     )
+    .run_commands("curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh")
     .pip_install(
         "faster-whisper>=1.1.0",
         "psycopg[binary]>=3.2.3",
         "httpx>=0.28.1",
         "numpy>=1.26.4",
         "opencv-python-headless>=4.10.0.84",
-        "yt-dlp>=2024.12.13",
+        "yt-dlp[default]>=2025.11.12",
+        "yt-dlp-ejs",
         "boto3>=1.35.90",
         "python-dotenv>=1.0.1",
         "fastapi>=0.115.0",

@@ -66,11 +66,49 @@ def _transcribe_deepgram(wav_path: Path, api_key: str) -> List[WordTimestamp]:
     return words
 
 
+def _load_wav_float32_16k(wav_path: Path) -> "np.ndarray":
+    """Read 16kHz mono PCM WAV directly into float32 array (bypasses PyAV av.open compat issues)."""
+    import wave
+    import numpy as np
+
+    with wave.open(str(wav_path), "rb") as wf:
+        raw = wf.readframes(wf.getnframes())
+        channels = wf.getnchannels()
+        sampwidth = wf.getsampwidth()
+    if sampwidth == 2:
+        audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+    elif sampwidth == 4:
+        audio = np.frombuffer(raw, dtype=np.int32).astype(np.float32) / 2147483648.0
+    else:
+        audio = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+    if channels > 1:
+        audio = audio.reshape(-1, channels).mean(axis=1)
+    return audio
+
+
 def _transcribe_faster_whisper(wav_path: Path, model_name: str) -> List[WordTimestamp]:
+    import os
     from faster_whisper import WhisperModel  # type: ignore
 
-    model = WhisperModel(model_name, device="auto", compute_type="int8")
-    segments, _ = model.transcribe(str(wav_path), word_timestamps=True, vad_filter=True)
+    has_cuda = False
+    try:
+        import ctranslate2  # type: ignore
+
+        has_cuda = ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        has_cuda = False
+
+    effective_model = model_name
+    if not has_cuda and effective_model.startswith("large"):
+        effective_model = os.getenv("WHISPER_CPU_MODEL", "base")
+
+    model = WhisperModel(
+        effective_model,
+        device="cuda" if has_cuda else "cpu",
+        compute_type="float16" if has_cuda else "int8",
+    )
+    audio = _load_wav_float32_16k(wav_path)
+    segments, _ = model.transcribe(audio, word_timestamps=True, vad_filter=True)
     words: List[WordTimestamp] = []
     for seg in segments:
         for w in seg.words or []:

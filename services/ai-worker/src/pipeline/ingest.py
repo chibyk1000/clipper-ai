@@ -70,10 +70,13 @@ def ingest_source_media(
         str(dest),
     ]
 
-    # Modern yt-dlp requires a JS runtime (node/deno) for YouTube extraction
+    # Modern yt-dlp requires a JS runtime (deno preferred, node fallback) + EJS solver
+    deno_bin = shutil.which("deno")
     node_bin = shutil.which("node")
-    if node_bin:
-        yt_args.extend(["--js-runtimes", f"node:{node_bin}"])
+    if deno_bin:
+        yt_args.extend(["--js-runtimes", f"deno:{deno_bin}", "--remote-components", "ejs:github"])
+    elif node_bin:
+        yt_args.extend(["--js-runtimes", f"node:{node_bin}", "--remote-components", "ejs:github"])
 
     # Optional cookies.txt (base64-encoded in YOUTUBE_COOKIES_B64) for cloud IP YouTube downloads
     cookies_b64 = os.getenv("YOUTUBE_COOKIES_B64", "").strip()
