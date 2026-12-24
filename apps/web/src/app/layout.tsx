@@ -19,7 +19,13 @@ const interTight = Inter_Tight({
 export const metadata: Metadata = {
   title: "Clipper AI — AI Video, Meme & Livestream Clipping Studio",
   description:
-    "Turn Kick, Twitch, YouTube, and Rumble streams into viral vertical clips with AI high-catching moment detection, beat-synced meme video insertion, Nano Banana / Seedance / Kling / Wan generation, and animated captions.",
+    "Turn Kick, Twitch, YouTube, and Rumble streams into viral vertical clips with AI high-catching moment detection, beat-synced meme video insertion, campaign watermarks, and animated captions.",
+  openGraph: {
+    title: "Clipper AI — AI Video, Meme & Livestream Clipping Studio",
+    description:
+      "Turn long streams & VODs into viral vertical clips with AI hooks, beat-synced memes, and campaign overlays.",
+    images: [{ url: "/logo-icon.png", width: 512, height: 512, alt: "Clipper AI" }],
+  },
 };
 
 export default function RootLayout({

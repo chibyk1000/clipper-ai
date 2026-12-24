@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
 import { PRICING_TIERS } from "@clipper/shared";
 import { getAuthContext } from "@/lib/auth";
+import { ClipperLogo } from "@/components/ClipperLogo";
 
 export default async function LandingPage() {
   const auth = await getAuthContext();
@@ -11,14 +12,8 @@ export default async function LandingPage() {
       {/* ClipMint-style minimal sticky glass header */}
       <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-[#09090b]/80 backdrop-blur-md">
         <div className="mx-auto flex h-[60px] max-w-[1240px] items-center justify-between px-6">
-          <Link
-            href="/"
-            className="group flex items-center gap-2.5 font-display text-[18px] font-semibold tracking-tight text-white"
-          >
-            <span className="grid h-[22px] w-[22px] place-items-center rounded-[6px] bg-white transition-transform duration-500 group-hover:rotate-90">
-              <span className="h-[8px] w-[8px] rounded-[2px] bg-[#53FC18]" />
-            </span>
-            <span>clipperai</span>
+          <Link href="/" className="group inline-flex items-center">
+            <ClipperLogo size="md" />
           </Link>
 
           <div className="flex items-center gap-3">

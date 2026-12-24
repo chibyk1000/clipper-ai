@@ -22,6 +22,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { formatSecondsAsMinutes } from "@clipper/shared";
+import { ClipperLogo } from "@/components/ClipperLogo";
 
 export interface DashboardShellProps {
   userName: string;
@@ -172,14 +173,8 @@ export function DashboardShell({
     <div className="flex h-full flex-col bg-[#0c0c0f]">
       {/* Brand Header */}
       <div className="flex h-14 items-center justify-between border-b border-[var(--line)] px-4">
-        <Link
-          href="/dashboard"
-          className="group flex items-center gap-2.5 font-display text-[17px] font-semibold tracking-tight text-white"
-        >
-          <span className="grid h-[22px] w-[22px] place-items-center rounded-[6px] bg-white transition-transform duration-500 ease-[cubic-bezier(.2,.8,.2,1)] group-hover:rotate-90">
-            <span className="h-[8px] w-[8px] rounded-[2px] bg-[#53FC18]" />
-          </span>
-          <span>clipperai</span>
+        <Link href="/dashboard" className="group inline-flex items-center">
+          <ClipperLogo size="sm" />
         </Link>
 
         <button

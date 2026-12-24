@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Scissors, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { ClipperLogo } from "@/components/ClipperLogo";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -39,13 +40,10 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-950 px-4">
       <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900/60 p-8 shadow-2xl">
-        <div className="mb-6 flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#53FC18] text-zinc-950">
-            <Scissors className="h-4 w-4 stroke-[2.5]" />
-          </span>
-          <span className="text-xl font-bold">
-            Clipper<span className="text-[#53FC18]">AI</span>
-          </span>
+        <div className="mb-6">
+          <Link href="/" className="group inline-flex items-center">
+            <ClipperLogo size="md" />
+          </Link>
         </div>
         <h1 className="text-2xl font-bold text-white">Sign in to Studio</h1>
         <p className="mt-1 text-sm text-zinc-400">
