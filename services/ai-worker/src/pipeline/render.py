@@ -120,6 +120,8 @@ def render_vertical_clip_with_memes(
     watermark_text: Optional[str] = None,
     target_resolution: str = "1080p",
     ffmpeg_threads: int = 0,
+    campaign_plan: Optional[Dict[str, object]] = None,
+    campaign_image_path: Optional[Path] = None,
 ) -> RenderOutput:
     """
     Production FFmpeg vertical compositor:
@@ -329,25 +331,116 @@ def render_vertical_clip_with_memes(
             check=True,
         )
 
-    # Step 3: Burn animated karaoke .ASS captions (+ optional free-tier watermark)
+    # Step 3: Burn animated karaoke .ASS captions + optional AI Campaign overlays & generated promo image
+    spliced_meta = probe_video(spliced_path)
+    spliced_dur_ms = max(1000, spliced_meta.duration_ms)
+    spliced_dur_s = spliced_dur_ms / 1000.0
+
     ass_path = work_dir / "captions.ass"
-    generate_ass_subtitles(clip_words, meme_inserts, caption_preset_id, ass_path)
+    generate_ass_subtitles(
+        clip_words,
+        meme_inserts,
+        caption_preset_id,
+        ass_path,
+        campaign_plan=campaign_plan,
+        clip_duration_ms=spliced_dur_ms,
+    )
 
     vf_parts: List[str] = []
-    if clip_words and ffmpeg_has_filter("ass"):
+    if (clip_words or campaign_plan) and ffmpeg_has_filter("ass"):
         vf_parts.append(f"ass='{_escape_ffmpeg_filter_path(ass_path)}'")
     if watermark_text and ffmpeg_has_filter("drawtext"):
         safe_wm = watermark_text.replace(":", " ").replace("'", "")
         vf_parts.append(
             f"drawtext=text='{safe_wm}':fontcolor=white@0.48:fontsize=28:x=w-tw-28:y=32"
         )
-    if target_resolution == "720p":
-        vf_parts.append("scale=720:1280:flags=lanczos")
 
     crf_val = "20" if target_resolution == "4K" else "22"
-    final_cmd = [ffmpeg_bin, "-y", "-i", str(spliced_path)]
-    if vf_parts:
-        final_cmd.extend(["-vf", ",".join(vf_parts)])
+    img_enabled = bool(campaign_plan.get("enableImageOverlay", True)) if campaign_plan else False
+    has_campaign_img = bool(
+        img_enabled and campaign_plan and campaign_image_path and campaign_image_path.exists()
+    )
+
+    if has_campaign_img and campaign_image_path is not None and campaign_plan is not None:
+        placement = str(campaign_plan.get("imagePlacement") or "bottom_right_watermark")
+        start_pct = float(campaign_plan.get("imageStartPct") or 0)
+        img_dur = float(campaign_plan.get("imageDurationSec") or 0)
+        opacity = max(0.2, min(1.0, float(campaign_plan.get("imageOpacity") or 0.90)))
+        scale_pct = max(10.0, min(100.0, float(campaign_plan.get("imageScalePct") or 42)))
+        # Scale by width up to 100% of 1080px canvas so wide logos stay bold and crisp!
+        wm_w = max(120, min(1040, int(round(1080 * (scale_pct / 100.0))) // 2 * 2))
+        max_h = 720
+
+        if placement == "top_left_watermark":
+            pos_x, pos_y = "36", "96"
+        elif placement in ("top_right_watermark", "top_right_badge"):
+            pos_x, pos_y = "W-w-36", "96"
+        elif placement == "top_center":
+            pos_x, pos_y = "(W-w)/2", "96"
+        elif placement == "bottom_left_watermark":
+            pos_x, pos_y = "36", "H-h-260"
+        elif placement == "bottom_right_watermark":
+            pos_x, pos_y = "W-w-36", "H-h-260"
+        elif placement == "bottom_center":
+            pos_x, pos_y = "(W-w)/2", "H-h-260"
+        elif placement == "center":
+            pos_x, pos_y = "(W-w)/2", "(H-h)/2"
+        elif placement == "top_banner":
+            wm_w = max(wm_w, 860)
+            pos_x, pos_y = "(W-w)/2", "110"
+        elif placement == "end_card":
+            wm_w = max(wm_w, 780)
+            pos_x, pos_y = "(W-w)/2", "H-h-280"
+        else:  # bottom_card
+            pos_x, pos_y = "W-w-40", "H-h-300"
+
+        if img_dur <= 0:
+            t0, t1 = 0.0, spliced_dur_s
+        elif placement == "top_banner":
+            t0, t1 = 0.2, min(spliced_dur_s, max(2.5, img_dur))
+        elif placement == "end_card":
+            t0, t1 = max(0.0, spliced_dur_s - max(3.0, img_dur)), spliced_dur_s
+        else:
+            t0 = max(0.0, min(spliced_dur_s - 2.0, spliced_dur_s * (start_pct / 100.0)))
+            t1 = min(spliced_dur_s, t0 + max(2.5, img_dur))
+
+        base_chain = "[0:v]" + (",".join(vf_parts) if vf_parts else "null") + "[v_txt]"
+        # Scale proportionally to target width while capping extreme vertical height
+        img_chain = (
+            f"[1:v]scale='min({wm_w},iw*{max_h}/max(ih,1))':-2,"
+            f"format=rgba,colorchannelmixer=aa={opacity:.2f}[c_img]"
+        )
+        ov_chain = (
+            f"[v_txt][c_img]overlay=x={pos_x}:y={pos_y}:enable='between(t,{t0:.2f},{t1:.2f})'[v_ov]"
+        )
+        if target_resolution == "720p":
+            scale_chain = "[v_ov]scale=720:1280:flags=lanczos[v_out]"
+            final_label = "[v_out]"
+            fc = ";".join([base_chain, img_chain, ov_chain, scale_chain])
+        else:
+            final_label = "[v_ov]"
+            fc = ";".join([base_chain, img_chain, ov_chain])
+
+        final_cmd = [
+            ffmpeg_bin,
+            "-y",
+            "-i",
+            str(spliced_path),
+            "-i",
+            str(campaign_image_path),
+            "-filter_complex",
+            fc,
+            "-map",
+            final_label,
+            "-map",
+            "0:a?",
+        ]
+    else:
+        if target_resolution == "720p":
+            vf_parts.append("scale=720:1280:flags=lanczos")
+        final_cmd = [ffmpeg_bin, "-y", "-i", str(spliced_path)]
+        if vf_parts:
+            final_cmd.extend(["-vf", ",".join(vf_parts)])
     final_cmd.extend(
         [
             *thread_args,

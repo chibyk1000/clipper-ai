@@ -32,7 +32,13 @@ async function maybeDispatchModalGpu(jobType: string, targetId: string): Promise
 }
 
 function maybeSpawnLocalWorker(
-  flag: "--project-id" | "--clip-id" | "--generation-id" | "--faceless-id",
+  flag:
+    | "--project-id"
+    | "--clip-id"
+    | "--generation-id"
+    | "--faceless-id"
+    | "--campaign-id"
+    | "--campaign-draft-id",
   id: string
 ): void {
   if (process.env.AUTO_SPAWN_WORKER === "false") return;
@@ -98,4 +104,23 @@ export async function enqueueFacelessShort(shortId: string): Promise<void> {
   if (!dispatched) {
     maybeSpawnLocalWorker("--faceless-id", shortId);
   }
+}
+
+export async function enqueueCampaignImage(campaignId: string): Promise<void> {
+  const dispatched = await maybeDispatchModalGpu("campaign_image", campaignId);
+  if (!dispatched) {
+    maybeSpawnLocalWorker("--campaign-id", campaignId);
+  }
+}
+
+export async function enqueueCampaignDraft(
+  campaignId: string,
+  generateImage: boolean
+): Promise<boolean> {
+  const jobType = generateImage ? "draft_campaign_with_image" : "draft_campaign";
+  const dispatched = await maybeDispatchModalGpu(jobType, campaignId);
+  if (!dispatched) {
+    maybeSpawnLocalWorker("--campaign-draft-id", campaignId);
+  }
+  return dispatched;
 }

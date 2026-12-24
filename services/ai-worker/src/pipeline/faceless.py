@@ -311,3 +311,134 @@ def process_faceless_short(short_id: str, config: WorkerConfig) -> None:
         raise
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def process_campaign_image(campaign_id: str, config: WorkerConfig) -> None:
+    """Generate the AI visual promo overlay card for a drafted campaign and upload to R2."""
+    storage = StorageClient(config)
+    with get_conn(config.database_url) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM campaigns WHERE id = %s", (campaign_id,))
+            camp = cur.fetchone()
+    if not camp:
+        raise ValueError(f"Campaign {campaign_id} not found")
+
+    plan = camp.get("draft_plan") or {}
+    image_prompt = str(
+        plan.get("imagePrompt")
+        or f"Bold promotional graphic badge for {camp['name']}, dark obsidian neon studio aesthetic"
+    )
+    placement = str(plan.get("imagePlacement") or "bottom_card")
+    aspect = "16:9" if placement in ("top_banner", "end_card") else "1:1"
+    model_id = str(camp.get("image_model_id") or "flux-schnell")
+
+    work_dir = config.work_dir / f"campaign_{campaign_id}"
+    shutil.rmtree(work_dir, ignore_errors=True)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        res = generate_ai_media(
+            model_id=model_id,
+            kind="image",
+            prompt=image_prompt,
+            resolution="1K",
+            aspect_ratio=aspect,
+            duration_seconds=3,
+            work_dir=work_dir,
+            config=config,
+        )
+        img_key = f"campaigns/{camp['workspace_id']}/{campaign_id}.png"
+        thumb_key = f"campaigns/{camp['workspace_id']}/{campaign_id}_thumb.jpg"
+        storage.upload_file(res.output_path, img_key, content_type="image/png")
+        storage.upload_file(res.thumbnail_path, thumb_key, content_type="image/jpeg")
+
+        with get_conn(config.database_url) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE campaigns
+                    SET status = 'ready',
+                        generated_image_r2_key = %s,
+                        generated_thumb_r2_key = %s,
+                        error_message = NULL,
+                        updated_at = NOW()
+                    WHERE id = %s
+                    """,
+                    (img_key, thumb_key, campaign_id),
+                )
+            conn.commit()
+    except Exception as exc:
+        traceback.print_exc()
+        with get_conn(config.database_url) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE campaigns SET status = 'ready', error_message = %s, updated_at = NOW() WHERE id = %s",
+                    (str(exc)[:300], campaign_id),
+                )
+            conn.commit()
+        raise
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def process_campaign_draft(campaign_id: str, config: WorkerConfig, generate_image: bool = False) -> None:
+    """
+    Analyze any campaign brief with self-hosted open-source DeepSeek-R1-Distill-Qwen-7B on Modal GPU,
+    save the drafted dynamic rules/overlays/captions, and optionally generate the campaign image.
+    """
+    import json
+    from ..models.deepseek_llm import draft_campaign_with_deepseek
+
+    with get_conn(config.database_url) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM campaigns WHERE id = %s", (campaign_id,))
+            camp = cur.fetchone()
+    if not camp:
+        raise ValueError(f"Campaign {campaign_id} not found")
+
+    existing_plan = camp.get("draft_plan") or {}
+    try:
+        new_name, merged_plan, model_used = draft_campaign_with_deepseek(
+            requirements_text=str(camp.get("requirements_text") or ""),
+            existing_plan=existing_plan,
+            explicit_name=None,
+        )
+
+        final_name = camp["name"]
+        if new_name and (not final_name or final_name.endswith("Campaign") or len(final_name) < 4):
+            final_name = new_name
+
+        with get_conn(config.database_url) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE campaigns
+                    SET name = %s,
+                        draft_plan = %s::jsonb,
+                        ai_model_used = COALESCE(%s, ai_model_used),
+                        status = %s,
+                        error_message = NULL,
+                        updated_at = NOW()
+                    WHERE id = %s
+                    """,
+                    (
+                        final_name,
+                        json.dumps(merged_plan),
+                        model_used,
+                        "drafting" if generate_image else "ready",
+                        campaign_id,
+                    ),
+                )
+            conn.commit()
+
+        if generate_image:
+            process_campaign_image(campaign_id, config)
+    except Exception as exc:
+        traceback.print_exc()
+        with get_conn(config.database_url) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE campaigns SET status = 'ready', error_message = %s, updated_at = NOW() WHERE id = %s",
+                    (f"DeepSeek draft notice: {str(exc)[:260]}", campaign_id),
+                )
+            conn.commit()
+        raise

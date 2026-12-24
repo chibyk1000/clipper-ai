@@ -13,19 +13,27 @@ import {
   Palette,
   Zap,
   FolderKanban,
+  Megaphone,
 } from "lucide-react";
-import { db, projects, clips, aiGenerations, facelessShorts } from "@clipper/db";
+import { db, projects, clips, aiGenerations, facelessShorts, campaigns } from "@clipper/db";
 import { formatSecondsAsMinutes } from "@clipper/shared";
 import { getAuthContext } from "@/lib/auth";
 import { CreateProjectForm } from "@/components/CreateProjectForm";
 import { StopProjectButton } from "@/components/StopProjectButton";
 import { DeleteProjectButton } from "@/components/DeleteProjectButton";
 
-export default async function DashboardHomePage() {
+export default async function DashboardHomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ campaign?: string }>;
+}) {
   const auth = await getAuthContext();
   if (!auth) return null;
 
-  const [projectRows, [clipCountRow], [aiGenCountRow], [facelessCountRow]] = await Promise.all([
+  const { campaign: preselectedCampaign } = await searchParams;
+
+  const [projectRows, [clipCountRow], [aiGenCountRow], [facelessCountRow], campaignRows] =
+    await Promise.all([
     db
       .select({
         id: projects.id,
@@ -55,6 +63,16 @@ export default async function DashboardHomePage() {
       .select({ count: sql<number>`count(*)::int` })
       .from(facelessShorts)
       .where(eq(facelessShorts.workspaceId, auth.workspace.id)),
+    db
+      .select({
+        id: campaigns.id,
+        name: campaigns.name,
+        draftPlan: campaigns.draftPlan,
+      })
+      .from(campaigns)
+      .where(eq(campaigns.workspaceId, auth.workspace.id))
+      .orderBy(desc(campaigns.createdAt))
+      .limit(30),
   ]);
 
   const totalClips = clipCountRow?.count ?? 0;
@@ -146,7 +164,22 @@ export default async function DashboardHomePage() {
       <div className="grid gap-6 xl:grid-cols-12">
         {/* Primary Quick Clipper */}
         <div className="xl:col-span-8">
-          <CreateProjectForm />
+          <CreateProjectForm
+            campaigns={campaignRows.map((c) => ({
+              id: c.id,
+              name: c.name,
+              badgeText: c.draftPlan?.badgeText,
+              recommendedMinSeconds: c.draftPlan?.recommendedMinSeconds,
+              recommendedMaxSeconds: c.draftPlan?.recommendedMaxSeconds,
+              recommendedLayoutMode: c.draftPlan?.recommendedLayoutMode,
+              recommendedMemeIntensity: c.draftPlan?.recommendedMemeIntensity,
+            }))}
+            defaultCampaignId={
+              preselectedCampaign && campaignRows.some((c) => c.id === preselectedCampaign)
+                ? preselectedCampaign
+                : ""
+            }
+          />
         </div>
 
         {/* Right Quick-Launch Studio Tools */}
@@ -159,6 +192,13 @@ export default async function DashboardHomePage() {
 
             <div className="mt-3 space-y-2">
               {[
+                {
+                  href: "/dashboard/campaigns",
+                  title: "AI Campaigns (Optional)",
+                  desc: "Paste brief → auto hooks, CTAs & promo cards",
+                  icon: Megaphone,
+                  color: "text-[#53FC18] bg-[#53FC18]/10",
+                },
                 {
                   href: "/dashboard/ai-studio",
                   title: "AI Video & Image Studio",

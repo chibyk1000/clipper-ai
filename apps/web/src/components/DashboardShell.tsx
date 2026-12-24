@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
+  Megaphone,
   Sparkles,
   Clapperboard,
   Laugh,
@@ -49,6 +50,7 @@ const BASE_NAV_GROUPS: NavGroup[] = [
     title: "Studio",
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+      { href: "/dashboard/campaigns", label: "Campaigns", icon: Megaphone, badge: "AI" },
       { href: "/dashboard/ai-studio", label: "AI Studio", icon: Sparkles, badge: "OS" },
       { href: "/dashboard/faceless", label: "Faceless Shorts", icon: Clapperboard },
       { href: "/dashboard/memes", label: "Meme Library", icon: Laugh },
@@ -75,6 +77,8 @@ function getPageTitle(pathname: string): string {
   if (pathname === "/dashboard") return "Dashboard";
   if (pathname.startsWith("/dashboard/projects")) return "Project Clips";
   if (pathname.startsWith("/dashboard/studio")) return "Clip Studio Editor";
+  if (pathname === "/dashboard/campaigns") return "Campaigns";
+  if (pathname.startsWith("/dashboard/campaigns/")) return "Campaign Workspace";
   if (pathname.startsWith("/dashboard/ai-studio")) return "AI Video & Image Studio";
   if (pathname.startsWith("/dashboard/faceless")) return "Faceless Shorts";
   if (pathname.startsWith("/dashboard/memes")) return "Meme Library";

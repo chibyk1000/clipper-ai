@@ -56,13 +56,18 @@ def process_project(project_id: str, config: WorkerConfig) -> None:
     workspace_id = str(project["workspace_id"])
     settings = project.get("settings") or {}
     target_clips = int(settings.get("targetClipCount", 3))
-    min_clip_s = int(settings.get("minClipSeconds", 12))
-    max_clip_s = int(settings.get("maxClipSeconds", 55))
+    min_clip_s = max(10, min(180, int(settings.get("minClipSeconds", 15))))
+    max_clip_s = max(min_clip_s, min(180, int(settings.get("maxClipSeconds", 60))))
     req_layout = str(settings.get("layoutMode", "auto"))
     meme_intensity = str(settings.get("memeIntensity", "viral"))
     caption_preset = str(settings.get("captionPreset", "streamer_neon"))
     topic_prompt = settings.get("topicPrompt")
     override_facecam = settings.get("facecamBox")
+    campaign_id = settings.get("campaignId")
+    campaign_plan: Optional[Dict[str, Any]] = None
+    campaign_image_path: Optional[Path] = None
+    campaign_image_r2_key: Optional[str] = None
+
     brand_kit = fetch_default_brand_kit(config.database_url, workspace_id)
     plan_tier = str(project.get("plan_tier") or "free")
     if plan_tier == "free":
@@ -77,6 +82,27 @@ def process_project(project_id: str, config: WorkerConfig) -> None:
     if job_dir.exists():
         shutil.rmtree(job_dir, ignore_errors=True)
     job_dir.mkdir(parents=True, exist_ok=True)
+
+    if campaign_id:
+        with get_conn(config.database_url) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT * FROM campaigns WHERE id = %s AND workspace_id = %s",
+                    (str(campaign_id), workspace_id),
+                )
+                camp_row = cur.fetchone()
+        if camp_row:
+            campaign_plan = camp_row.get("draft_plan") or None
+            if not topic_prompt and campaign_plan and campaign_plan.get("summary"):
+                topic_prompt = str(campaign_plan["summary"])[:240]
+            img_r2_key = camp_row.get("generated_image_r2_key")
+            if img_r2_key:
+                campaign_image_r2_key = str(img_r2_key)
+                try:
+                    campaign_image_path = job_dir / "campaign_overlay.png"
+                    storage.download_file(img_r2_key, campaign_image_path)
+                except Exception:
+                    campaign_image_path = None
 
     try:
         # Stage 1: PROBING & INGEST
@@ -271,6 +297,8 @@ def process_project(project_id: str, config: WorkerConfig) -> None:
                 watermark_text=watermark_text,
                 target_resolution=target_resolution,
                 ffmpeg_threads=config.ffmpeg_threads,
+                campaign_plan=campaign_plan,
+                campaign_image_path=campaign_image_path,
             )
 
             video_key = f"projects/{project_id}/clips/clip_{idx}.mp4"
@@ -291,7 +319,31 @@ def process_project(project_id: str, config: WorkerConfig) -> None:
                     "layout_mode": reframe.layout_mode,
                     "facecam_box": reframe.facecam_box,
                     "crop_keyframes": reframe.crop_keyframes,
-                    "caption_style": {"presetId": caption_preset},
+                    "caption_style": {
+                        "presetId": caption_preset,
+                        **(
+                            {
+                                "overlayConfig": {
+                                    "enableImageOverlay": bool(campaign_plan.get("enableImageOverlay", True)),
+                                    "imageR2Key": campaign_image_r2_key,
+                                    "imagePlacement": campaign_plan.get("imagePlacement", "bottom_right_watermark"),
+                                    "imageOpacity": float(campaign_plan.get("imageOpacity", 0.9)),
+                                    "imageScalePct": float(campaign_plan.get("imageScalePct", 42)),
+                                    "imageStartPct": float(campaign_plan.get("imageStartPct", 0)),
+                                    "imageDurationSec": float(campaign_plan.get("imageDurationSec", 0)),
+                                    "enableHookOverlay": bool(campaign_plan.get("enableHookOverlay", False)),
+                                    "hookText": str(campaign_plan.get("hookText") or ""),
+                                    "enableBadgeOverlay": bool(campaign_plan.get("enableBadgeOverlay", False)),
+                                    "badgeText": str(campaign_plan.get("badgeText") or ""),
+                                    "enableCtaOverlay": bool(campaign_plan.get("enableCtaOverlay", False)),
+                                    "ctaText": str(campaign_plan.get("ctaText") or ""),
+                                    "textOverlays": list(campaign_plan.get("textOverlays") or []),
+                                }
+                            }
+                            if campaign_plan
+                            else {}
+                        ),
+                    },
                     "edited_words": [
                         {"text": w.text, "startMs": w.start_ms, "endMs": w.end_ms, "speaker": w.speaker}
                         for w in rel_words
@@ -344,7 +396,7 @@ def rerender_single_clip(clip_id: str, config: WorkerConfig) -> None:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT c.*, p.source_type, p.source_url, p.source_r2_key, p.workspace_id, w.plan_tier
+                SELECT c.*, p.source_type, p.source_url, p.source_r2_key, p.workspace_id, p.settings AS project_settings, w.plan_tier
                 FROM clips c
                 JOIN projects p ON p.id = c.project_id
                 JOIN workspaces w ON w.id = p.workspace_id
@@ -408,7 +460,37 @@ def rerender_single_clip(clip_id: str, config: WorkerConfig) -> None:
             )
             for w in (clip.get("edited_words") or [])
         ]
-        preset_id = (clip.get("caption_style") or {}).get("presetId", "streamer_neon")
+        caption_style = clip.get("caption_style") or {}
+        preset_id = caption_style.get("presetId", "streamer_neon")
+        overlay_cfg = caption_style.get("overlayConfig")
+        overlay_img_path: Optional[Path] = None
+
+        if isinstance(overlay_cfg, dict):
+            r2_key = overlay_cfg.get("imageR2Key")
+            if r2_key and overlay_cfg.get("enableImageOverlay", True):
+                try:
+                    overlay_img_path = work_dir / "clip_overlay.png"
+                    storage.download_file(str(r2_key), overlay_img_path)
+                except Exception:
+                    overlay_img_path = None
+        else:
+            # Inherit project campaign overlays if clip doesn't have a custom override yet
+            proj_settings = clip.get("project_settings") or {}
+            camp_id = proj_settings.get("campaignId")
+            if camp_id:
+                with get_conn(config.database_url) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT * FROM campaigns WHERE id = %s", (str(camp_id),))
+                        c_row = cur.fetchone()
+                if c_row:
+                    overlay_cfg = c_row.get("draft_plan") or None
+                    if c_row.get("generated_image_r2_key"):
+                        try:
+                            overlay_img_path = work_dir / "clip_overlay.png"
+                            storage.download_file(str(c_row["generated_image_r2_key"]), overlay_img_path)
+                        except Exception:
+                            overlay_img_path = None
+
         out_mp4 = work_dir / "rerendered.mp4"
         out_jpg = work_dir / "rerendered.jpg"
 
@@ -432,6 +514,8 @@ def rerender_single_clip(clip_id: str, config: WorkerConfig) -> None:
             watermark_text="Clipper AI" if plan_tier == "free" else None,
             target_resolution=target_res,
             ffmpeg_threads=config.ffmpeg_threads,
+            campaign_plan=overlay_cfg if isinstance(overlay_cfg, dict) else None,
+            campaign_image_path=overlay_img_path,
         )
 
         video_key = f"projects/{clip['project_id']}/clips/{clip_id}.mp4"

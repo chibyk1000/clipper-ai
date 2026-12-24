@@ -14,10 +14,14 @@ import {
   Clock,
   Eye,
   EyeOff,
+  Upload,
+  Image as ImageIcon,
+  Layers,
 } from "lucide-react";
 import {
   CAPTION_PRESETS,
   type CaptionPresetId,
+  type ClipOverlayConfig,
   type EditedWord,
   type LayoutMode,
   type MemeInsertMode,
@@ -57,6 +61,8 @@ export interface StudioClipData {
   layoutMode: LayoutMode;
   facecamBox: NormalizedBox | null;
   captionStyle: { presetId: string };
+  overlayConfig: ClipOverlayConfig;
+  overlayImageUrl: string | null;
   editedWords: EditedWord[];
   videoUrl: string | null;
   thumbnailUrl: string | null;
@@ -95,7 +101,12 @@ export function ClipStudioEditor({
   );
   const [words, setWords] = useState<EditedWord[]>(initialClip.editedWords ?? []);
   const [inserts, setInserts] = useState<StudioMemeInsert[]>(initialClip.memeInserts ?? []);
-  const [activeTab, setActiveTab] = useState<"captions" | "memes" | "frame" | "trim">("captions");
+  const [overlayConfig, setOverlayConfig] = useState<ClipOverlayConfig>(initialClip.overlayConfig);
+  const [overlayImageUrl, setOverlayImageUrl] = useState<string | null>(initialClip.overlayImageUrl);
+  const [uploadingWatermark, setUploadingWatermark] = useState(false);
+  const [activeTab, setActiveTab] = useState<"captions" | "overlays" | "memes" | "frame" | "trim">(
+    "captions"
+  );
   const [tabUnderline, setTabUnderline] = useState({ left: 0, width: 0 });
   const [showLiveOverlay, setShowLiveOverlay] = useState(true);
 
@@ -233,6 +244,33 @@ export function ClipStudioEditor({
     );
   }
 
+  async function handleUploadClipWatermark(file: File) {
+    setUploadingWatermark(true);
+    setToast(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch(`/api/clips/${clip.id}/overlay-asset`, {
+        method: "POST",
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setToast(data.error ?? "Watermark upload failed.");
+        return;
+      }
+      setOverlayImageUrl(data.url);
+      setOverlayConfig((prev) => ({
+        ...prev,
+        enableImageOverlay: true,
+        imageR2Key: data.key,
+      }));
+      setToast("Watermark uploaded — resize/position it, then click Re-render.");
+    } finally {
+      setUploadingWatermark(false);
+    }
+  }
+
   async function handleSaveAndRerender() {
     setSaving(true);
     setToast(null);
@@ -256,6 +294,7 @@ export function ClipStudioEditor({
             audioMixMode: ins.audioMixMode,
             aiRationale: ins.aiRationale ?? undefined,
           })),
+          overlayConfig,
           triggerRerender: true,
         }),
       });
@@ -285,7 +324,7 @@ export function ClipStudioEditor({
     /* Full-viewport ClipMint Split Editor breaking out of main container cleanly */
     <section
       aria-label="Clip editor"
-      className="fixed inset-x-0 bottom-0 top-[61px] z-30 grid grid-rows-[auto_minmax(0,1fr)] bg-[var(--bg)]"
+      className="fixed inset-x-0 bottom-0 top-14 z-30 grid grid-rows-[auto_minmax(0,1fr)] bg-[var(--bg)] lg:left-[252px]"
     >
       {/* Top Editor Action Bar (.ebar) */}
       <div className="flex flex-wrap items-center gap-2.5 border-b border-[var(--line)] bg-[var(--bg)] px-4 py-2.5">
@@ -366,6 +405,68 @@ export function ClipStudioEditor({
                   No preview available
                 </div>
               )}
+
+              {/* Live Watermark Image Preview (updates instantly as you resize/move!) */}
+              {showLiveOverlay && overlayConfig.enableImageOverlay && overlayImageUrl && (
+                <div
+                  className={`pointer-events-none absolute z-10 transition-all duration-150 ${
+                    overlayConfig.imagePlacement === "top_left_watermark"
+                      ? "left-3 top-5"
+                      : overlayConfig.imagePlacement === "top_right_watermark" ||
+                          overlayConfig.imagePlacement === "top_right_badge"
+                        ? "right-3 top-5"
+                        : overlayConfig.imagePlacement === "top_center" ||
+                            overlayConfig.imagePlacement === "top_banner"
+                          ? "left-1/2 top-5 -translate-x-1/2"
+                          : overlayConfig.imagePlacement === "bottom_left_watermark"
+                            ? "bottom-14 left-3"
+                            : overlayConfig.imagePlacement === "bottom_center" ||
+                                overlayConfig.imagePlacement === "end_card"
+                              ? "bottom-14 left-1/2 -translate-x-1/2"
+                              : overlayConfig.imagePlacement === "center"
+                                ? "left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
+                                : "bottom-14 right-3"
+                  }`}
+                  style={{
+                    width: `${Math.max(12, Math.min(96, overlayConfig.imageScalePct))}%`,
+                    opacity: overlayConfig.imageOpacity,
+                  }}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={overlayImageUrl}
+                    alt="Watermark preview"
+                    className="h-auto w-full object-contain drop-shadow-[0_4px_14px_rgba(0,0,0,0.65)]"
+                  />
+                </div>
+              )}
+
+              {/* Live Badge / Hook / CTA Text Preview */}
+              {showLiveOverlay && overlayConfig.enableBadgeOverlay && overlayConfig.badgeText && (
+                <div className="pointer-events-none absolute right-2.5 top-2.5 z-10 rounded bg-zinc-950/85 px-2 py-0.5 text-[10px] font-bold text-[#53FC18]">
+                  {overlayConfig.badgeText}
+                </div>
+              )}
+              {showLiveOverlay &&
+                overlayConfig.enableHookOverlay &&
+                overlayConfig.hookText &&
+                currentTimeMs <= 3800 && (
+                  <div className="pointer-events-none absolute inset-x-3 top-10 z-10 text-center">
+                    <span className="inline-block rounded-lg bg-zinc-950/85 px-2.5 py-1 text-xs font-extrabold text-white">
+                      {overlayConfig.hookText}
+                    </span>
+                  </div>
+                )}
+              {showLiveOverlay &&
+                overlayConfig.enableCtaOverlay &&
+                overlayConfig.ctaText &&
+                currentTimeMs >= Math.max(0, videoDurationMs - 4500) && (
+                  <div className="pointer-events-none absolute inset-x-3 bottom-8 z-10 text-center">
+                    <span className="inline-block rounded-lg bg-[#53FC18] px-2.5 py-1 text-xs font-extrabold text-zinc-950">
+                      {overlayConfig.ctaText}
+                    </span>
+                  </div>
+                )}
 
               {/* Live Browser Caption Preview Overlay */}
               {activeCaptionChunk && (
@@ -578,7 +679,8 @@ export function ClipStudioEditor({
           >
             {[
               { id: "captions", label: `Captions (${words.length})` },
-              { id: "memes", label: `AI Memes (${inserts.length})` },
+              { id: "overlays", label: "Overlays" },
+              { id: "memes", label: `Memes (${inserts.length})` },
               { id: "frame", label: "Frame" },
               { id: "trim", label: "Trim" },
             ].map((t) => (
@@ -586,8 +688,10 @@ export function ClipStudioEditor({
                 key={t.id}
                 type="button"
                 data-tab={t.id}
-                onClick={() => setActiveTab(t.id as "captions" | "memes" | "frame" | "trim")}
-                className={`h-[44px] flex-1 whitespace-nowrap text-[13px] font-medium transition-colors ${
+                onClick={() =>
+                  setActiveTab(t.id as "captions" | "overlays" | "memes" | "frame" | "trim")
+                }
+                className={`h-[44px] flex-1 whitespace-nowrap px-1.5 text-[12.5px] font-medium transition-colors ${
                   activeTab === t.id ? "text-white" : "text-[var(--soft)] hover:text-zinc-200"
                 }`}
               >
@@ -602,6 +706,399 @@ export function ClipStudioEditor({
 
           {/* Tab Panes */}
           <div className="flex-1 space-y-5 p-5">
+            {activeTab === "overlays" && (
+              <div className="space-y-5">
+                {/* Watermark / Logo Image Component */}
+                <div className="space-y-3 rounded-[14px] border border-[var(--line)] bg-[var(--bg)] p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
+                      <Layers className="h-3.5 w-3.5 text-[#53FC18]" />
+                      Watermark / Logo Image
+                    </span>
+                    {overlayImageUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOverlayImageUrl(null);
+                          setOverlayConfig((prev) => ({
+                            ...prev,
+                            enableImageOverlay: false,
+                            imageR2Key: null,
+                          }));
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20"
+                      >
+                        <Trash2 className="h-3 w-3" /> Remove
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {overlayImageUrl ? (
+                    <div className="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-zinc-900/70 p-2.5">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={overlayImageUrl}
+                        alt="Active watermark"
+                        className="h-14 w-14 rounded-lg bg-zinc-950 object-contain p-1"
+                      />
+                      <div className="flex-1 space-y-1">
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-zinc-200">
+                          <input
+                            type="checkbox"
+                            checked={overlayConfig.enableImageOverlay}
+                            onChange={(e) =>
+                              setOverlayConfig((prev) => ({
+                                ...prev,
+                                enableImageOverlay: e.target.checked,
+                              }))
+                            }
+                            className="h-3.5 w-3.5 accent-[#53FC18]"
+                          />
+                          Show watermark on clip
+                        </label>
+                        <div>
+                          <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[#53FC18] hover:underline">
+                            <Upload className="h-3 w-3" />
+                            <span>{uploadingWatermark ? "Uploading…" : "Replace PNG"}</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/webp,image/jpeg"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) handleUploadClipWatermark(f);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-4 text-center transition hover:border-[#53FC18]/50">
+                      {uploadingWatermark ? (
+                        <Loader2 className="mb-1.5 h-5 w-5 animate-spin text-[#53FC18]" />
+                      ) : (
+                        <ImageIcon className="mb-1.5 h-5 w-5 text-zinc-400" />
+                      )}
+                      <span className="text-xs font-semibold text-white">
+                        {uploadingWatermark ? "Uploading…" : "+ Add Watermark / Logo PNG"}
+                      </span>
+                      <span className="mt-0.5 text-[11px] text-zinc-500">
+                        Transparent PNG, WebP, or JPG
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/webp,image/jpeg"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleUploadClipWatermark(f);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                  )}
+
+                  {overlayImageUrl && overlayConfig.enableImageOverlay && (
+                    <div className="space-y-3 pt-1">
+                      <label className="grid gap-1 text-[11.5px] text-zinc-400">
+                        Position on video
+                        <select
+                          value={overlayConfig.imagePlacement}
+                          onChange={(e) =>
+                            setOverlayConfig((prev) => ({
+                              ...prev,
+                              imagePlacement: e.target.value as ClipOverlayConfig["imagePlacement"],
+                            }))
+                          }
+                          className="h-9 rounded-lg border border-[var(--line)] bg-[var(--card)] px-2.5 text-xs text-white"
+                        >
+                          <option value="bottom_right_watermark">Bottom-Right</option>
+                          <option value="bottom_left_watermark">Bottom-Left</option>
+                          <option value="bottom_center">Bottom Center</option>
+                          <option value="top_right_watermark">Top-Right</option>
+                          <option value="top_left_watermark">Top-Left</option>
+                          <option value="top_center">Top Center</option>
+                          <option value="center">Center</option>
+                          <option value="top_banner">Top Banner (wide)</option>
+                          <option value="end_card">Closing End Card</option>
+                        </select>
+                      </label>
+
+                      <label className="grid gap-1 text-[11.5px] text-zinc-300">
+                        <span className="flex items-center justify-between">
+                          <span>Watermark Width Size</span>
+                          <span className="font-mono font-semibold text-[#53FC18]">
+                            {Math.round(overlayConfig.imageScalePct)}%
+                          </span>
+                        </span>
+                        <input
+                          type="range"
+                          min={15}
+                          max={100}
+                          value={Math.round(overlayConfig.imageScalePct)}
+                          onChange={(e) =>
+                            setOverlayConfig((prev) => ({
+                              ...prev,
+                              imageScalePct: Number(e.target.value),
+                            }))
+                          }
+                          className="accent-[#53FC18]"
+                        />
+                      </label>
+
+                      <label className="grid gap-1 text-[11.5px] text-zinc-300">
+                        <span className="flex items-center justify-between">
+                          <span>Opacity</span>
+                          <span className="font-mono text-zinc-300">
+                            {Math.round(overlayConfig.imageOpacity * 100)}%
+                          </span>
+                        </span>
+                        <input
+                          type="range"
+                          min={20}
+                          max={100}
+                          value={Math.round(overlayConfig.imageOpacity * 100)}
+                          onChange={(e) =>
+                            setOverlayConfig((prev) => ({
+                              ...prev,
+                              imageOpacity: Number(e.target.value) / 100,
+                            }))
+                          }
+                          className="accent-[#53FC18]"
+                        />
+                      </label>
+
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+                        <input
+                          type="checkbox"
+                          checked={overlayConfig.imageDurationSec === 0}
+                          onChange={(e) =>
+                            setOverlayConfig((prev) => ({
+                              ...prev,
+                              imageDurationSec: e.target.checked ? 0 : 5,
+                            }))
+                          }
+                          className="h-3.5 w-3.5 accent-[#53FC18]"
+                        />
+                        Keep visible for entire clip
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* Built-in Text Components (Hook / Corner Badge / CTA) */}
+                <div className="space-y-3 rounded-[14px] border border-[var(--line)] bg-[var(--bg)] p-3.5">
+                  <div className="text-xs font-semibold text-white">Text Overlay Components</div>
+
+                  <div className="space-y-1.5">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+                      <input
+                        type="checkbox"
+                        checked={overlayConfig.enableHookOverlay}
+                        onChange={(e) =>
+                          setOverlayConfig((prev) => ({
+                            ...prev,
+                            enableHookOverlay: e.target.checked,
+                          }))
+                        }
+                        className="h-3.5 w-3.5 accent-[#53FC18]"
+                      />
+                      Opening Hook (0–3.5s)
+                    </label>
+                    {overlayConfig.enableHookOverlay && (
+                      <input
+                        type="text"
+                        value={overlayConfig.hookText}
+                        onChange={(e) =>
+                          setOverlayConfig((prev) => ({ ...prev, hookText: e.target.value }))
+                        }
+                        placeholder="Hook headline text…"
+                        className="h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--card)] px-2.5 text-xs text-white"
+                      />
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+                      <input
+                        type="checkbox"
+                        checked={overlayConfig.enableBadgeOverlay}
+                        onChange={(e) =>
+                          setOverlayConfig((prev) => ({
+                            ...prev,
+                            enableBadgeOverlay: e.target.checked,
+                          }))
+                        }
+                        className="h-3.5 w-3.5 accent-[#53FC18]"
+                      />
+                      Corner Badge / Promo Code
+                    </label>
+                    {overlayConfig.enableBadgeOverlay && (
+                      <input
+                        type="text"
+                        value={overlayConfig.badgeText}
+                        onChange={(e) =>
+                          setOverlayConfig((prev) => ({ ...prev, badgeText: e.target.value }))
+                        }
+                        placeholder="e.g. @brand or CODE50"
+                        className="h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--card)] px-2.5 text-xs text-white"
+                      />
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+                      <input
+                        type="checkbox"
+                        checked={overlayConfig.enableCtaOverlay}
+                        onChange={(e) =>
+                          setOverlayConfig((prev) => ({
+                            ...prev,
+                            enableCtaOverlay: e.target.checked,
+                          }))
+                        }
+                        className="h-3.5 w-3.5 accent-[#53FC18]"
+                      />
+                      Closing CTA (last 4.5s)
+                    </label>
+                    {overlayConfig.enableCtaOverlay && (
+                      <input
+                        type="text"
+                        value={overlayConfig.ctaText}
+                        onChange={(e) =>
+                          setOverlayConfig((prev) => ({ ...prev, ctaText: e.target.value }))
+                        }
+                        placeholder="Closing CTA banner…"
+                        className="h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--card)] px-2.5 text-xs text-white"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* Custom Timed Text Callouts (Add / Remove freely) */}
+                <div className="space-y-2.5 rounded-[14px] border border-[var(--line)] bg-[var(--bg)] p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-white">
+                      Custom Callouts ({overlayConfig.textOverlays.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOverlayConfig((prev) => ({
+                          ...prev,
+                          textOverlays: [
+                            ...prev.textOverlays,
+                            {
+                              kind: "callout",
+                              text: "",
+                              position: "top",
+                              startSec: Math.round(currentTimeMs / 1000),
+                              durationSec: 4,
+                            },
+                          ],
+                        }))
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-[#53FC18]/40 bg-[#53FC18]/10 px-2.5 py-1 text-[11px] font-semibold text-[#53FC18] hover:bg-[#53FC18]/20"
+                    >
+                      <Plus className="h-3 w-3" /> Add Text
+                    </button>
+                  </div>
+
+                  {overlayConfig.textOverlays.length === 0 ? (
+                    <p className="text-[11.5px] text-zinc-500">
+                      Click &ldquo;+ Add Text&rdquo; to drop a custom callout at the current playhead.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {overlayConfig.textOverlays.map((ov, idx) => (
+                        <div
+                          key={idx}
+                          className="space-y-2 rounded-xl border border-white/[0.06] bg-[var(--card)] p-2.5"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={ov.text}
+                              onChange={(e) => {
+                                const next = [...overlayConfig.textOverlays];
+                                next[idx] = { ...ov, text: e.target.value };
+                                setOverlayConfig((prev) => ({ ...prev, textOverlays: next }));
+                              }}
+                              placeholder="Callout text…"
+                              className="h-8 flex-1 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2 text-xs text-white"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOverlayConfig((prev) => ({
+                                  ...prev,
+                                  textOverlays: prev.textOverlays.filter((_, i) => i !== idx),
+                                }))
+                              }
+                              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
+                              title="Remove callout"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5 text-[10.5px] text-zinc-400">
+                            <select
+                              value={ov.position}
+                              onChange={(e) => {
+                                const next = [...overlayConfig.textOverlays];
+                                next[idx] = {
+                                  ...ov,
+                                  position: e.target.value as "top" | "center" | "bottom",
+                                };
+                                setOverlayConfig((prev) => ({ ...prev, textOverlays: next }));
+                              }}
+                              className="h-7 rounded border border-[var(--line)] bg-[var(--bg)] px-1.5 text-xs text-white"
+                            >
+                              <option value="top">Top</option>
+                              <option value="center">Center</option>
+                              <option value="bottom">Bottom</option>
+                            </select>
+                            <input
+                              type="number"
+                              min={0}
+                              max={180}
+                              value={ov.startSec}
+                              onChange={(e) => {
+                                const next = [...overlayConfig.textOverlays];
+                                next[idx] = { ...ov, startSec: Number(e.target.value) || 0 };
+                                setOverlayConfig((prev) => ({ ...prev, textOverlays: next }));
+                              }}
+                              title="Start second"
+                              className="h-7 rounded border border-[var(--line)] bg-[var(--bg)] px-2 text-xs text-white"
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              max={180}
+                              value={ov.durationSec}
+                              onChange={(e) => {
+                                const next = [...overlayConfig.textOverlays];
+                                next[idx] = { ...ov, durationSec: Number(e.target.value) || 0 };
+                                setOverlayConfig((prev) => ({ ...prev, textOverlays: next }));
+                              }}
+                              title="Duration (s, 0 = end)"
+                              className="h-7 rounded border border-[var(--line)] bg-[var(--bg)] px-2 text-xs text-white"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <p className="text-[11px] text-zinc-500">
+                  Tip: Click <strong>Re-render</strong> in the top bar after editing watermark size, position, or overlays to bake them into the exported MP4.
+                </p>
+              </div>
+            )}
+
             {activeTab === "captions" && (
               <div className="space-y-5">
                 <div>

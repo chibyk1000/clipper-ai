@@ -242,7 +242,10 @@ export const clips = pgTable(
     } | null>(),
     cropKeyframes: jsonb("crop_keyframes").$type<Array<{ tMs: number; cx: number }>>(),
     captionStyle: jsonb("caption_style")
-      .$type<{ presetId: string }>()
+      .$type<{
+        presetId: string;
+        overlayConfig?: Record<string, unknown>;
+      }>()
       .notNull()
       .default({ presetId: "streamer_neon" }),
     editedWords: jsonb("edited_words").$type<
@@ -433,4 +436,80 @@ export const facelessShorts = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index("faceless_shorts_workspace_idx").on(t.workspaceId)]
+);
+
+export const campaigns = pgTable(
+  "campaigns",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    requirementsText: text("requirements_text").notNull(),
+    status: text("status").notNull().default("ready"), // drafting | ready | failed
+    aiModelUsed: text("ai_model_used"),
+    imageModelId: text("image_model_id").notNull().default("flux-schnell"),
+    draftPlan: jsonb("draft_plan")
+      .$type<{
+        summary: string;
+        brandName: string;
+        contentFilter?: string;
+        requiredMentions?: string[];
+        hookText: string;
+        badgeText: string;
+        ctaText: string;
+        enableHookOverlay?: boolean;
+        enableBadgeOverlay?: boolean;
+        enableCtaOverlay?: boolean;
+        enableImageOverlay?: boolean;
+        captionTemplate: string;
+        youtubeTitleTemplate?: string;
+        hashtags: string[];
+        doRules?: string[];
+        dontRules?: string[];
+        customRules?: Array<{
+          category: string;
+          rule: string;
+          severity: "required" | "avoid" | "tip";
+        }>;
+        checklist: string[];
+        referenceLinks?: Array<{ label: string; url: string }>;
+        recommendedMinSeconds?: number;
+        recommendedMaxSeconds?: number;
+        recommendedLayoutMode?: "auto" | "facecam_gameplay" | "single_track" | "split_duo" | "fill_blur";
+        recommendedMemeIntensity?: "off" | "subtle" | "viral";
+        imagePrompt: string;
+        imagePlacement:
+          | "top_left_watermark"
+          | "top_right_watermark"
+          | "bottom_left_watermark"
+          | "bottom_right_watermark"
+          | "top_center"
+          | "bottom_center"
+          | "center"
+          | "top_banner"
+          | "bottom_card"
+          | "top_right_badge"
+          | "end_card";
+        imageOpacity?: number;
+        imageScalePct?: number;
+        imageStartPct: number;
+        imageDurationSec: number;
+        textOverlays: Array<{
+          kind: "hook" | "badge" | "cta" | "callout";
+          text: string;
+          position: "top" | "center" | "bottom";
+          startSec: number;
+          durationSec: number;
+        }>;
+      }>()
+      .notNull(),
+    generatedImageR2Key: text("generated_image_r2_key"),
+    generatedThumbR2Key: text("generated_thumb_r2_key"),
+    errorMessage: text("error_message"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("campaigns_workspace_idx").on(t.workspaceId)]
 );

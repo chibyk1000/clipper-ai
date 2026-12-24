@@ -133,6 +133,15 @@ Return ONLY valid JSON with key "clips": an array of objects:
         for item in raw_clips[:target_count]:
             s_ms = max(0, min(duration_ms - 4000, int(item["start_ms"])))
             e_ms = max(s_ms + 4000, min(duration_ms, int(item["end_ms"])))
+            # Enforce user-requested clip duration window (capped at max_clip_s, up to 180s)
+            max_dur_ms = max_clip_s * 1000
+            min_dur_ms = min(min_clip_s * 1000, max_dur_ms)
+            if e_ms - s_ms > max_dur_ms:
+                e_ms = min(duration_ms, s_ms + max_dur_ms)
+            elif e_ms - s_ms < min_dur_ms:
+                e_ms = min(duration_ms, s_ms + min_dur_ms)
+                if e_ms - s_ms < min_dur_ms:
+                    s_ms = max(0, e_ms - min_dur_ms)
             s_sec, e_sec = s_ms // 1000, max(s_ms // 1000 + 1, e_ms // 1000)
             audio_avg = (
                 sum(audio_hype.per_second_hype[s_sec:e_sec]) / max(1, e_sec - s_sec)
@@ -187,13 +196,12 @@ def find_high_catching_moments(
     Tries Gemini 2.5 Flash multimodal selection first when configured, and always
     computes deterministic Audio Hype + Visual Action + Chat Velocity + Narrative fusion.
     """
-    # Clamp min/max clip durations to the actual video length
+    # Clamp min/max clip durations to [5s, 180s] (3 min max) and actual video length
     total_sec = max(1, duration_ms // 1000)
-    eff_min_s = min(min_clip_s, max(4, total_sec // max(1, target_count)))
-    eff_max_s = min(max_clip_s, total_sec)
-    if eff_max_s < eff_min_s:
-        eff_min_s = max(4, total_sec)
-        eff_max_s = total_sec
+    req_min_s = max(5, min(180, int(min_clip_s)))
+    req_max_s = max(req_min_s, min(180, int(max_clip_s)))
+    eff_max_s = min(req_max_s, total_sec)
+    eff_min_s = min(req_min_s, eff_max_s)
 
     llm_picks = _try_gemini_moment_selection(
         words=words,
@@ -211,8 +219,15 @@ def find_high_catching_moments(
 
     # Multi-signal sliding window fusion (works 100% locally with zero API keys)
     chat_set = set(s // 1000 for s in (chat_spikes_ms or []))
-    win_s = min(eff_max_s, max(eff_min_s, min(25, max(8, total_sec // max(1, target_count)))))
-    stride_s = max(2, win_s // 3)
+    # Pick a natural target window inside the user's [eff_min_s, eff_max_s] range (supports up to 180s / 3 mins!)
+    if eff_max_s == eff_min_s:
+        win_s = eff_max_s
+    elif total_sec <= eff_max_s:
+        win_s = min(eff_max_s, max(eff_min_s, total_sec // max(1, target_count)))
+    else:
+        win_s = (eff_min_s + eff_max_s) // 2
+    win_s = max(4, min(total_sec, max(eff_min_s, min(eff_max_s, win_s))))
+    stride_s = max(2, min(15, win_s // 3))
 
     scored_windows = []
     for start_s in range(0, max(1, total_sec - win_s + 1), stride_s):
@@ -262,6 +277,9 @@ def find_high_catching_moments(
         snapped_e = min(duration_ms, snap_to_pause(e_ms, audio_hype.pauses, 900))
         if snapped_e - snapped_s < 4000:
             snapped_s, snapped_e = s_ms, e_ms
+        # Never exceed the user's max clip duration (hard max 3 mins / 180s)
+        if snapped_e - snapped_s > eff_max_s * 1000:
+            snapped_e = min(duration_ms, snapped_s + eff_max_s * 1000)
 
         idx = len(selected) + 1
         reasons = []

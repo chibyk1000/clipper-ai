@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Loader2, Radio, Upload, Scissors } from "lucide-react";
+import { ArrowRight, Loader2, Radio, Upload, Scissors, Megaphone } from "lucide-react";
 import {
   CAPTION_PRESETS,
   parseStreamOrVideoUrl,
@@ -11,17 +12,72 @@ import {
   type MemeIntensity,
 } from "@clipper/shared";
 
-export function CreateProjectForm() {
+type ClipLengthPreset = "auto" | "short" | "standard" | "medium" | "long" | "custom";
+
+const LENGTH_PRESETS: Record<Exclude<ClipLengthPreset, "custom">, { min: number; max: number }> = {
+  auto: { min: 15, max: 60 },
+  short: { min: 10, max: 30 },
+  standard: { min: 30, max: 60 },
+  medium: { min: 60, max: 120 },
+  long: { min: 120, max: 180 },
+};
+
+function fmtSec(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m > 0 ? `${m}m${s > 0 ? ` ${s}s` : ""}` : `${s}s`;
+}
+
+export interface CampaignOption {
+  id: string;
+  name: string;
+  badgeText?: string;
+  recommendedMinSeconds?: number;
+  recommendedMaxSeconds?: number;
+  recommendedLayoutMode?: LayoutMode;
+  recommendedMemeIntensity?: MemeIntensity;
+}
+
+export function CreateProjectForm({
+  campaigns = [],
+  defaultCampaignId = "",
+  lockedCampaign,
+}: {
+  campaigns?: CampaignOption[];
+  defaultCampaignId?: string;
+  lockedCampaign?: CampaignOption;
+}) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const initialCampaign = lockedCampaign ?? campaigns.find((c) => c.id === defaultCampaignId);
+  const hasRecLen = Boolean(
+    initialCampaign?.recommendedMinSeconds || initialCampaign?.recommendedMaxSeconds
+  );
 
   const [dragOver, setDragOver] = useState(false);
   const [sourceUrl, setSourceUrl] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [layoutMode, setLayoutMode] = useState<LayoutMode>("auto");
-  const [memeIntensity, setMemeIntensity] = useState<MemeIntensity>("viral");
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>(
+    initialCampaign?.recommendedLayoutMode ?? "auto"
+  );
+  const [memeIntensity, setMemeIntensity] = useState<MemeIntensity>(
+    initialCampaign?.recommendedMemeIntensity ?? "viral"
+  );
   const [captionPreset, setCaptionPreset] = useState<CaptionPresetId>("streamer_neon");
   const [targetClipCount, setTargetClipCount] = useState(3);
+  const [lengthPreset, setLengthPreset] = useState<ClipLengthPreset>(
+    hasRecLen ? "custom" : "auto"
+  );
+  const [minClipSeconds, setMinClipSeconds] = useState(
+    initialCampaign?.recommendedMinSeconds ?? 15
+  );
+  const [maxClipSeconds, setMaxClipSeconds] = useState(
+    initialCampaign?.recommendedMaxSeconds ?? 60
+  );
+  const [campaignId, setCampaignId] = useState<string>(
+    lockedCampaign?.id ?? defaultCampaignId
+  );
   const [topicPrompt, setTopicPrompt] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
@@ -56,21 +112,25 @@ export function CreateProjectForm() {
         uploadedR2Key = upData.key;
       }
 
+      const safeMin = Math.max(10, Math.min(180, Math.round(minClipSeconds)));
+      const safeMax = Math.max(safeMin, Math.min(180, Math.round(maxClipSeconds)));
+
       const res = await fetch("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           sourceUrl: sourceUrl.trim() || undefined,
-          sourceR2Key: uploadedR2Key,
+          uploadedR2Key,
           title: file ? file.name.replace(/\.[^.]+$/, "") : undefined,
           settings: {
             targetClipCount,
-            minClipSeconds: 12,
-            maxClipSeconds: 60,
+            minClipSeconds: safeMin,
+            maxClipSeconds: safeMax,
             layoutMode,
             memeIntensity,
             captionPreset,
             topicPrompt: topicPrompt.trim() || undefined,
+            campaignId: campaignId || null,
           },
         }),
       });
@@ -258,7 +318,30 @@ export function CreateProjectForm() {
       )}
 
       {/* Compact Settings Row */}
-      <div className="relative z-10 grid grid-cols-2 gap-2.5 pt-1 sm:grid-cols-4">
+      <div className="relative z-10 grid grid-cols-2 gap-2.5 pt-1 sm:grid-cols-3 lg:grid-cols-5">
+        <label className="grid gap-1 text-[11.5px] font-medium text-[var(--soft)]">
+          Clip Length (max 3m)
+          <select
+            value={lengthPreset}
+            onChange={(e) => {
+              const next = e.target.value as ClipLengthPreset;
+              setLengthPreset(next);
+              if (next !== "custom") {
+                setMinClipSeconds(LENGTH_PRESETS[next].min);
+                setMaxClipSeconds(LENGTH_PRESETS[next].max);
+              }
+            }}
+            className="h-9 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-xs text-white outline-none focus:border-[#53FC18]"
+          >
+            <option value="auto">Auto (15s – 1m)</option>
+            <option value="short">Short (10s – 30s)</option>
+            <option value="standard">Standard (30s – 1m)</option>
+            <option value="medium">Medium (1m – 2m)</option>
+            <option value="long">Long (2m – 3m)</option>
+            <option value="custom">Custom…</option>
+          </select>
+        </label>
+
         <label className="grid gap-1 text-[11.5px] font-medium text-[var(--soft)]">
           AI Memes
           <select
@@ -316,7 +399,45 @@ export function CreateProjectForm() {
           </select>
         </label>
 
-        <label className="col-span-2 grid gap-1 text-[11.5px] font-medium text-[var(--soft)] sm:col-span-4">
+        {lengthPreset === "custom" && (
+          <div className="col-span-2 grid grid-cols-2 gap-2.5 rounded-xl border border-[#53FC18]/25 bg-[#53FC18]/[0.04] p-2.5 sm:col-span-3 lg:col-span-5">
+            <label className="grid gap-1 text-[11.5px] font-medium text-zinc-300">
+              Min Length (seconds · {fmtSec(minClipSeconds)})
+              <input
+                type="number"
+                min={10}
+                max={180}
+                value={minClipSeconds}
+                onChange={(e) => {
+                  const v = Math.max(10, Math.min(180, Number(e.target.value) || 10));
+                  setMinClipSeconds(v);
+                  if (maxClipSeconds < v) setMaxClipSeconds(v);
+                }}
+                className="h-9 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 text-xs text-white outline-none focus:border-[#53FC18]"
+              />
+            </label>
+            <label className="grid gap-1 text-[11.5px] font-medium text-zinc-300">
+              Max Length (seconds · {fmtSec(maxClipSeconds)}, max 3m)
+              <input
+                type="number"
+                min={minClipSeconds}
+                max={180}
+                value={maxClipSeconds}
+                onChange={(e) => {
+                  const v = Math.max(minClipSeconds, Math.min(180, Number(e.target.value) || minClipSeconds));
+                  setMaxClipSeconds(v);
+                }}
+                className="h-9 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 text-xs text-white outline-none focus:border-[#53FC18]"
+              />
+            </label>
+          </div>
+        )}
+
+        <label
+          className={`col-span-2 grid gap-1 text-[11.5px] font-medium text-[var(--soft)] sm:col-span-3 ${
+            lockedCampaign ? "lg:col-span-5" : "lg:col-span-3"
+          }`}
+        >
           Topic / Moment Focus (optional)
           <input
             type="text"
@@ -326,6 +447,45 @@ export function CreateProjectForm() {
             className="h-9 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#53FC18]"
           />
         </label>
+
+        {!lockedCampaign && (
+          <label className="col-span-2 grid gap-1 text-[11.5px] font-medium text-[var(--soft)] sm:col-span-3 lg:col-span-2">
+            <span className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1">
+                <Megaphone className="h-3 w-3 text-[#53FC18]" /> Campaign (optional)
+              </span>
+              <Link href="/dashboard/campaigns" className="text-[10.5px] text-[#53FC18] hover:underline">
+                + New
+              </Link>
+            </span>
+            <select
+              value={campaignId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setCampaignId(nextId);
+                const picked = campaigns.find((c) => c.id === nextId);
+                if (picked) {
+                  if (picked.recommendedMinSeconds || picked.recommendedMaxSeconds) {
+                    setLengthPreset("custom");
+                    setMinClipSeconds(picked.recommendedMinSeconds ?? 15);
+                    setMaxClipSeconds(picked.recommendedMaxSeconds ?? 60);
+                  }
+                  if (picked.recommendedLayoutMode) setLayoutMode(picked.recommendedLayoutMode);
+                  if (picked.recommendedMemeIntensity) setMemeIntensity(picked.recommendedMemeIntensity);
+                }
+              }}
+              className="h-9 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-xs text-white outline-none focus:border-[#53FC18]"
+            >
+              <option value="">None (standard clips)</option>
+              {campaigns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                  {c.badgeText ? ` · ${c.badgeText}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
     </form>
   );

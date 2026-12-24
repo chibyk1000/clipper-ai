@@ -291,6 +291,23 @@ CREATE TABLE IF NOT EXISTS faceless_shorts (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS faceless_shorts_workspace_idx ON faceless_shorts(workspace_id);
+
+CREATE TABLE IF NOT EXISTS campaigns (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  requirements_text TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ready',
+  ai_model_used TEXT,
+  image_model_id TEXT NOT NULL DEFAULT 'flux-schnell',
+  draft_plan JSONB NOT NULL DEFAULT '{}'::jsonb,
+  generated_image_r2_key TEXT,
+  generated_thumb_r2_key TEXT,
+  error_message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS campaigns_workspace_idx ON campaigns(workspace_id);
 `;
 
 async function ensureDatabaseExists(): Promise<void> {

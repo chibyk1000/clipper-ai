@@ -131,16 +131,22 @@ export const NormalizedBoxSchema = z.object({
 });
 export type NormalizedBox = z.infer<typeof NormalizedBoxSchema>;
 
-export const ProjectSettingsSchema = z.object({
-  targetClipCount: z.number().int().min(1).max(15).default(3),
-  minClipSeconds: z.number().int().min(10).max(90).default(15),
-  maxClipSeconds: z.number().int().min(15).max(180).default(60),
-  layoutMode: LayoutModeSchema.default("auto"),
-  memeIntensity: MemeIntensitySchema.default("viral"),
-  captionPreset: CaptionPresetIdSchema.default("streamer_neon"),
-  topicPrompt: z.string().max(300).optional(),
-  facecamBox: NormalizedBoxSchema.optional(),
-});
+export const ProjectSettingsSchema = z
+  .object({
+    targetClipCount: z.number().int().min(1).max(15).default(3),
+    minClipSeconds: z.number().int().min(10).max(180).default(15),
+    maxClipSeconds: z.number().int().min(10).max(180).default(60),
+    layoutMode: LayoutModeSchema.default("auto"),
+    memeIntensity: MemeIntensitySchema.default("viral"),
+    captionPreset: CaptionPresetIdSchema.default("streamer_neon"),
+    topicPrompt: z.string().max(300).optional(),
+    facecamBox: NormalizedBoxSchema.optional(),
+    campaignId: z.string().uuid().optional().nullable(),
+  })
+  .refine((s) => s.maxClipSeconds >= s.minClipSeconds, {
+    message: "Max clip length must be greater than or equal to min clip length (max 3 mins).",
+    path: ["maxClipSeconds"],
+  });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
 
 export const CreateProjectSchema = z.object({
@@ -168,6 +174,112 @@ export const EditedWordSchema = z.object({
 });
 export type EditedWord = z.infer<typeof EditedWordSchema>;
 
+export const CampaignOverlayPlacementSchema = z.enum([
+  "top_left_watermark",
+  "top_right_watermark",
+  "bottom_left_watermark",
+  "bottom_right_watermark",
+  "top_center",
+  "bottom_center",
+  "center",
+  "top_banner",
+  "bottom_card",
+  "top_right_badge",
+  "end_card",
+]);
+export type CampaignOverlayPlacement = z.infer<typeof CampaignOverlayPlacementSchema>;
+
+export const CampaignTextOverlaySchema = z.object({
+  kind: z.enum(["hook", "badge", "cta", "callout"]),
+  text: z.string().min(1).max(140),
+  position: z.enum(["top", "center", "bottom"]),
+  startSec: z.number().min(0).max(180),
+  durationSec: z.number().min(0).max(180),
+});
+
+export const CampaignCustomRuleSchema = z.object({
+  category: z.string().max(50),
+  rule: z.string().max(300),
+  severity: z.enum(["required", "avoid", "tip"]).default("required"),
+});
+export type CampaignCustomRule = z.infer<typeof CampaignCustomRuleSchema>;
+
+export const CampaignDraftPlanSchema = z.object({
+  summary: z.string().max(600),
+  brandName: z.string().max(80),
+  contentFilter: z.string().max(240).optional().default(""),
+  requiredMentions: z.array(z.string().max(60)).max(10).optional().default([]),
+  hookText: z.string().max(140).default(""),
+  badgeText: z.string().max(80).default(""),
+  ctaText: z.string().max(140).default(""),
+  enableHookOverlay: z.boolean().optional().default(false),
+  enableBadgeOverlay: z.boolean().optional().default(false),
+  enableCtaOverlay: z.boolean().optional().default(false),
+  enableImageOverlay: z.boolean().optional().default(true),
+  captionTemplate: z.string().max(800),
+  youtubeTitleTemplate: z.string().max(140).optional().default(""),
+  hashtags: z.array(z.string().max(50)).max(15),
+  doRules: z.array(z.string().max(260)).max(16).optional().default([]),
+  dontRules: z.array(z.string().max(260)).max(16).optional().default([]),
+  customRules: z.array(CampaignCustomRuleSchema).max(20).optional().default([]),
+  checklist: z.array(z.string().max(260)).max(15).default([]),
+  referenceLinks: z
+    .array(z.object({ label: z.string().max(80), url: z.string().max(500) }))
+    .max(10)
+    .optional()
+    .default([]),
+  recommendedMinSeconds: z.number().int().min(10).max(180).optional(),
+  recommendedMaxSeconds: z.number().int().min(10).max(180).optional(),
+  recommendedLayoutMode: LayoutModeSchema.optional(),
+  recommendedMemeIntensity: MemeIntensitySchema.optional(),
+  imagePrompt: z.string().max(600),
+  imagePlacement: CampaignOverlayPlacementSchema,
+  imageOpacity: z.number().min(0.2).max(1).optional().default(0.85),
+  imageScalePct: z.number().min(10).max(100).optional().default(42),
+  imageStartPct: z.number().min(0).max(95),
+  imageDurationSec: z.number().min(0).max(180),
+  textOverlays: z.array(CampaignTextOverlaySchema).max(12).default([]),
+});
+export type CampaignDraftPlan = z.infer<typeof CampaignDraftPlanSchema>;
+
+export const CreateCampaignSchema = z.object({
+  name: z.string().min(2).max(120).optional(),
+  requirementsText: z.string().min(15, "Paste at least a few words of campaign requirements.").max(12000),
+  imageModelId: z
+    .enum(["flux-schnell", "nano-banana-pro", "nano-banana-2"])
+    .default("flux-schnell"),
+  generateImage: z.boolean().default(false),
+});
+
+export const UpdateCampaignSchema = z.object({
+  name: z.string().min(2).max(120).optional(),
+  requirementsText: z.string().min(15).max(12000).optional(),
+  draftPlan: CampaignDraftPlanSchema.optional(),
+  regenerateImage: z.boolean().optional(),
+  redraftWithDeepSeek: z.boolean().optional(),
+  imageModelId: z
+    .enum(["flux-schnell", "nano-banana-pro", "nano-banana-2"])
+    .optional(),
+});
+
+export const ClipOverlayConfigSchema = z.object({
+  enableImageOverlay: z.boolean().default(false),
+  imageR2Key: z.string().nullable().optional(),
+  imagePlacement: CampaignOverlayPlacementSchema.default("bottom_right_watermark"),
+  imageOpacity: z.number().min(0.2).max(1).default(0.9),
+  imageScalePct: z.number().min(10).max(100).default(42),
+  imageStartPct: z.number().min(0).max(95).default(0),
+  imageDurationSec: z.number().min(0).max(180).default(0),
+  enableHookOverlay: z.boolean().default(false),
+  hookText: z.string().max(140).default(""),
+  enableBadgeOverlay: z.boolean().default(false),
+  badgeText: z.string().max(80).default(""),
+  enableCtaOverlay: z.boolean().default(false),
+  ctaText: z.string().max(140).default(""),
+  textOverlays: z.array(CampaignTextOverlaySchema).max(12).default([]),
+});
+export type ClipOverlayConfig = z.infer<typeof ClipOverlayConfigSchema>;
+
 export const UpdateClipSchema = z.object({
   title: z.string().min(1).max(160).optional(),
   startMs: z.number().int().min(0).optional(),
@@ -178,6 +290,7 @@ export const UpdateClipSchema = z.object({
   facecamBox: NormalizedBoxSchema.nullable().optional(),
   editedWords: z.array(EditedWordSchema).max(1200).optional(),
   memeInserts: z.array(MemeInsertOverrideSchema).optional(),
+  overlayConfig: ClipOverlayConfigSchema.optional(),
   triggerRerender: z.boolean().default(false),
 });
 

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { and, desc, eq, isNull, or } from "drizzle-orm";
-import { db, clips, projects, clipMemeInserts, memeAssets } from "@clipper/db";
-import type { EditedWord, LayoutMode, MemeInsertMode } from "@clipper/shared";
+import { db, clips, projects, clipMemeInserts, memeAssets, campaigns } from "@clipper/db";
+import type { ClipOverlayConfig, EditedWord, LayoutMode, MemeInsertMode } from "@clipper/shared";
 import { getAuthContext } from "@/lib/auth";
 import { getMediaPublicUrl } from "@/lib/storage";
 import { ClipStudioEditor } from "@/components/studio/ClipStudioEditor";
@@ -46,6 +46,61 @@ export default async function StudioClipPage({
     .where(or(isNull(memeAssets.workspaceId), eq(memeAssets.workspaceId, auth.workspace.id)))
     .orderBy(desc(memeAssets.createdAt));
 
+  // Resolve per-clip overlay config (prefer saved clip override, else inherit project campaign)
+  let overlayConfig: ClipOverlayConfig = {
+    enableImageOverlay: false,
+    imageR2Key: null,
+    imagePlacement: "bottom_right_watermark",
+    imageOpacity: 0.9,
+    imageScalePct: 42,
+    imageStartPct: 0,
+    imageDurationSec: 0,
+    enableHookOverlay: false,
+    hookText: "",
+    enableBadgeOverlay: false,
+    badgeText: "",
+    enableCtaOverlay: false,
+    ctaText: "",
+    textOverlays: [],
+  };
+
+  const savedStyle = row.clip.captionStyle as {
+    presetId: string;
+    overlayConfig?: Partial<ClipOverlayConfig>;
+  };
+
+  if (savedStyle?.overlayConfig) {
+    overlayConfig = { ...overlayConfig, ...savedStyle.overlayConfig };
+  } else {
+    const campId = (row.project.settings as Record<string, unknown> | null)?.campaignId;
+    if (typeof campId === "string" && campId) {
+      const [camp] = await db
+        .select()
+        .from(campaigns)
+        .where(and(eq(campaigns.id, campId), eq(campaigns.workspaceId, auth.workspace.id)))
+        .limit(1);
+      if (camp?.draftPlan) {
+        const dp = camp.draftPlan;
+        overlayConfig = {
+          enableImageOverlay: Boolean(dp.enableImageOverlay ?? true) && Boolean(camp.generatedImageR2Key),
+          imageR2Key: camp.generatedImageR2Key ?? null,
+          imagePlacement: dp.imagePlacement ?? "bottom_right_watermark",
+          imageOpacity: dp.imageOpacity ?? 0.9,
+          imageScalePct: dp.imageScalePct ?? 42,
+          imageStartPct: dp.imageStartPct ?? 0,
+          imageDurationSec: dp.imageDurationSec ?? 0,
+          enableHookOverlay: Boolean(dp.enableHookOverlay),
+          hookText: dp.hookText ?? "",
+          enableBadgeOverlay: Boolean(dp.enableBadgeOverlay),
+          badgeText: dp.badgeText ?? "",
+          enableCtaOverlay: Boolean(dp.enableCtaOverlay),
+          ctaText: dp.ctaText ?? "",
+          textOverlays: dp.textOverlays ?? [],
+        };
+      }
+    }
+  }
+
   return (
     <ClipStudioEditor
       initialClip={{
@@ -61,6 +116,8 @@ export default async function StudioClipPage({
         layoutMode: row.clip.layoutMode as LayoutMode,
         facecamBox: row.clip.facecamBox,
         captionStyle: row.clip.captionStyle,
+        overlayConfig,
+        overlayImageUrl: getMediaPublicUrl(overlayConfig.imageR2Key),
         editedWords: (row.clip.editedWords ?? []) as EditedWord[],
         videoUrl: getMediaPublicUrl(row.clip.videoR2Key),
         thumbnailUrl: getMediaPublicUrl(row.clip.thumbnailR2Key),

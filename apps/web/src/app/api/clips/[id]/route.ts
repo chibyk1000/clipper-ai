@@ -110,8 +110,18 @@ export async function PATCH(
   if (parsed.data.memeIntensity !== undefined) updates.memeIntensity = parsed.data.memeIntensity;
   if (parsed.data.facecamBox !== undefined) updates.facecamBox = parsed.data.facecamBox;
   if (parsed.data.editedWords !== undefined) updates.editedWords = parsed.data.editedWords;
-  if (parsed.data.captionPreset !== undefined) {
-    updates.captionStyle = { presetId: parsed.data.captionPreset };
+  if (parsed.data.captionPreset !== undefined || parsed.data.overlayConfig !== undefined) {
+    const prevStyle = (row.clip.captionStyle ?? { presetId: "streamer_neon" }) as Record<
+      string,
+      unknown
+    >;
+    updates.captionStyle = {
+      ...prevStyle,
+      presetId: parsed.data.captionPreset ?? String(prevStyle.presetId || "streamer_neon"),
+      ...(parsed.data.overlayConfig !== undefined
+        ? { overlayConfig: parsed.data.overlayConfig }
+        : {}),
+    };
   }
   if (parsed.data.triggerRerender) {
     updates.renderStatus = "rendering";

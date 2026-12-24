@@ -101,7 +101,12 @@ def _execute_worker_job(job_type: str, target_id: str, use_gpu_defaults: bool = 
 
     from src.config import load_config
     from src.pipeline.orchestrator import process_project, rerender_single_clip
-    from src.pipeline.faceless import process_ai_generation, process_faceless_short
+    from src.pipeline.faceless import (
+        process_ai_generation,
+        process_campaign_draft,
+        process_campaign_image,
+        process_faceless_short,
+    )
 
     config = load_config()
     if job_type == "process_project":
@@ -112,6 +117,12 @@ def _execute_worker_job(job_type: str, target_id: str, use_gpu_defaults: bool = 
         process_ai_generation(target_id, config)
     elif job_type == "faceless_short":
         process_faceless_short(target_id, config)
+    elif job_type == "campaign_image":
+        process_campaign_image(target_id, config)
+    elif job_type == "draft_campaign":
+        process_campaign_draft(target_id, config, generate_image=False)
+    elif job_type == "draft_campaign_with_image":
+        process_campaign_draft(target_id, config, generate_image=True)
     else:
         raise ValueError(f"Unknown job_type: {job_type}")
 
@@ -128,6 +139,7 @@ def download_models(include_video: bool = True) -> dict:
     from huggingface_hub import snapshot_download
 
     repos = [
+        "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
         "black-forest-labs/FLUX.1-schnell",
         "Systran/faster-whisper-large-v3",
         "hexgrad/Kokoro-82M",
@@ -190,11 +202,17 @@ def dispatch(payload: dict) -> dict:
     if not target_id:
         raise HTTPException(status_code=400, detail="Missing targetId")
 
-    # Route VOD clipping & re-renders to instant-boot CPU (never waits on GPU queue!).
-    # Route AI Studio & Faceless Shorts to GPU (unless Runware handles all models on CPU).
-    use_cpu = job_type in ("process_project", "rerender_clip") or (
-        bool(os.getenv("RUNWARE_API_KEY", "").strip()) and os.getenv("FORCE_GPU_GENERATION") != "true"
+    # Route VOD clipping & re-renders to instant-boot CPU.
+    # Route open-source DeepSeek campaign drafting ALWAYS to GPU (24GB+ L4/A10G/L40S).
+    has_cloud_gen = bool(
+        os.getenv("RUNWARE_API_KEY", "").strip() or os.getenv("GEMINI_API_KEY", "").strip()
     )
+    if job_type in ("draft_campaign", "draft_campaign_with_image"):
+        use_cpu = False
+    else:
+        use_cpu = job_type in ("process_project", "rerender_clip") or (
+            has_cloud_gen and os.getenv("FORCE_GPU_GENERATION") != "true"
+        )
     if use_cpu:
         run_cpu_job.spawn(job_type, target_id)
         tier = "cpu-instant"

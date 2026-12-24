@@ -5,7 +5,12 @@ import time
 
 from .config import load_config
 from .db import claim_next_job, complete_job
-from .pipeline.faceless import process_ai_generation, process_faceless_short
+from .pipeline.faceless import (
+    process_ai_generation,
+    process_campaign_draft,
+    process_campaign_image,
+    process_faceless_short,
+)
 from .pipeline.orchestrator import process_project, rerender_single_clip
 
 
@@ -44,6 +49,8 @@ def main() -> None:
     parser.add_argument("--clip-id", help="Re-render a single clip immediately and exit")
     parser.add_argument("--generation-id", help="Run a single AI image/video generation and exit")
     parser.add_argument("--faceless-id", help="Render a single Faceless Short and exit")
+    parser.add_argument("--campaign-id", help="Generate AI visual asset for a campaign and exit")
+    parser.add_argument("--campaign-draft-id", help="Draft campaign with DeepSeek LLM and exit")
     args = parser.parse_args()
 
     config = load_config()
@@ -55,6 +62,10 @@ def main() -> None:
         process_ai_generation(args.generation_id, config)
     elif args.faceless_id:
         process_faceless_short(args.faceless_id, config)
+    elif args.campaign_id:
+        process_campaign_image(args.campaign_id, config)
+    elif args.campaign_draft_id:
+        process_campaign_draft(args.campaign_draft_id, config)
     else:
         run_worker_loop()
 

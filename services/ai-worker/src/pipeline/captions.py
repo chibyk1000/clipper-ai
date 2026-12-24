@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 from ..models.asr import WordTimestamp
 from ..models.meme_director import PlannedMemeInsert
@@ -121,8 +121,10 @@ def generate_ass_subtitles(
     meme_inserts: Sequence[PlannedMemeInsert],
     preset_id: str,
     out_ass_path: Path,
+    campaign_plan: Optional[Dict[str, Any]] = None,
+    clip_duration_ms: Optional[int] = None,
 ) -> Path:
-    """Generate a 1080x1920 word-by-word highlighted .ASS karaoke subtitle script."""
+    """Generate a 1080x1920 word-by-word highlighted .ASS karaoke subtitle script (+ optional campaign text overlays)."""
     preset = ASS_PRESETS.get(preset_id, ASS_PRESETS["streamer_neon"])
     aligned_words = shift_words_for_cutaways(clip_words, meme_inserts)
 
@@ -136,11 +138,69 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,{preset.font_name},{preset.font_size},{preset.primary_bgr},{preset.highlight_bgr},{preset.outline_bgr},&H80000000,-1,0,0,0,100,100,0,0,1,{preset.outline_width},2,2,70,70,{preset.margin_v},1
+Style: CampaignHook,DejaVu Sans,54,&H00FFFFFF,&H0018FC53,&H2809090B,&H3809090B,-1,0,0,0,100,100,0,0,3,14,0,8,64,64,170,1
+Style: CampaignBadge,DejaVu Sans,34,&H0018FC53,&H00FFFFFF,&H3009090B,&H3009090B,-1,0,0,0,100,100,1,0,3,10,0,9,40,40,56,1
+Style: CampaignCTA,DejaVu Sans,44,&H0009090B,&H00FFFFFF,&H0018FC53,&H0018FC53,-1,0,0,0,100,100,0,0,3,14,0,2,64,64,150,1
+Style: CampaignTop,DejaVu Sans,46,&H00FFFFFF,&H0018FC53,&H2809090B,&H3809090B,-1,0,0,0,100,100,0,0,3,12,0,8,64,64,250,1
+Style: CampaignCenter,DejaVu Sans,48,&H00FFFFFF,&H0018FC53,&H2809090B,&H3809090B,-1,0,0,0,100,100,0,0,3,14,0,5,64,64,0,1
+Style: CampaignBottom,DejaVu Sans,42,&H00FFFFFF,&H0018FC53,&H2809090B,&H3809090B,-1,0,0,0,100,100,0,0,3,12,0,2,64,64,240,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines: List[str] = [header]
+
+    # Optional AI Campaign Text Overlays (respecting per-overlay ON/OFF toggles!)
+    if campaign_plan:
+        inferred_dur_ms = clip_duration_ms or (
+            max((w.end_ms for w in aligned_words), default=15000) + 1000
+        )
+        total_ms = max(4000, int(inferred_dur_ms))
+
+        hook_enabled = campaign_plan.get("enableHookOverlay", True)
+        hook_text = str(campaign_plan.get("hookText") or "").strip()
+        if hook_enabled and hook_text:
+            hook_end = min(total_ms, 3800)
+            lines.append(
+                f"Dialogue: 2,{_format_ass_time(200)},{_format_ass_time(hook_end)},CampaignHook,,0,0,0,,{_escape_ass_text(hook_text)}\n"
+            )
+
+        badge_enabled = campaign_plan.get("enableBadgeOverlay", True)
+        badge_text = str(campaign_plan.get("badgeText") or "").strip()
+        if badge_enabled and badge_text:
+            lines.append(
+                f"Dialogue: 2,{_format_ass_time(0)},{_format_ass_time(total_ms)},CampaignBadge,,0,0,0,,{_escape_ass_text(badge_text)}\n"
+            )
+
+        cta_enabled = campaign_plan.get("enableCtaOverlay", True)
+        cta_text = str(campaign_plan.get("ctaText") or "").strip()
+        if cta_enabled and cta_text:
+            cta_start = max(0, total_ms - 4500)
+            lines.append(
+                f"Dialogue: 2,{_format_ass_time(cta_start)},{_format_ass_time(total_ms)},CampaignCTA,,0,0,0,,{_escape_ass_text(cta_text)}\n"
+            )
+
+        # Render any dynamic custom timed text overlays drafted by DeepSeek or added by user
+        for ov in campaign_plan.get("textOverlays") or []:
+            if not isinstance(ov, dict):
+                continue
+            ov_text = str(ov.get("text") or "").strip()
+            if not ov_text:
+                continue
+            ov_start = max(0, min(total_ms - 400, int(float(ov.get("startSec") or 0) * 1000)))
+            dur_s = float(ov.get("durationSec") or 0)
+            ov_end = total_ms if dur_s <= 0 else min(total_ms, ov_start + max(500, int(dur_s * 1000)))
+            pos = str(ov.get("position") or "top").lower()
+            style_name = (
+                "CampaignCenter"
+                if pos == "center"
+                else "CampaignBottom"
+                if pos == "bottom"
+                else "CampaignTop"
+            )
+            lines.append(
+                f"Dialogue: 2,{_format_ass_time(ov_start)},{_format_ass_time(ov_end)},{style_name},,0,0,0,,{_escape_ass_text(ov_text)}\n"
+            )
 
     chunk_size = preset.words_per_chunk
     for i in range(0, len(aligned_words), chunk_size):
