@@ -1,0 +1,17 @@
+[Unit]
+Description=Clipper AI — Kick / Twitch / YouTube Live Stream Watcher
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/clipper-ai
+Environment=PYTHONPATH=/opt/clipper-ai/services/stream-watcher:/opt/clipper-ai/services/ai-worker
+EnvironmentFile=/opt/clipper-ai/.env
+ExecStart=/opt/clipper-ai/services/stream-watcher/.venv/bin/python -m stream_watcher.watcher
+Restart=always
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

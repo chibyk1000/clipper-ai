@@ -1,0 +1,24 @@
+[Unit]
+Description=Clipper AI — Python AI & FFmpeg Media Worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/clipper-ai
+Environment=PYTHONPATH=/opt/clipper-ai/services/ai-worker
+Environment=FFMPEG_THREADS=1
+Environment=MAX_INGEST_HEIGHT=720
+Environment=ASR_PROVIDER=deepgram
+Environment=LLM_PROVIDER=gemini
+Environment=VISION_PROVIDER=opencv
+EnvironmentFile=/opt/clipper-ai/.env
+ExecStart=/opt/clipper-ai/services/ai-worker/.venv/bin/python -m src.worker
+Restart=always
+RestartSec=5
+Nice=5
+# Protect low-RAM VPS from OOM lockups
+OOMScoreAdjust=200
+
+[Install]
+WantedBy=multi-user.target

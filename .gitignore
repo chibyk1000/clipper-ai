@@ -1,0 +1,16 @@
+node_modules/
+.next/
+dist/
+.turbo/
+.data/
+.env
+.env.local
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.mp4
+*.mkv
+*.wav
+*.ass
+.DS_Store

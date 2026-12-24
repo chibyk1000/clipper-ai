@@ -1,0 +1,22 @@
+{
+  "name": "clipper-ai",
+  "private": true,
+  "packageManager": "pnpm@9.15.4",
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "db:bootstrap": "pnpm --filter @clipper/db bootstrap",
+    "db:seed": "pnpm --filter @clipper/db seed",
+    "worker:dev": "PYTHONPATH=services/ai-worker services/ai-worker/.venv/bin/python -m src.worker",
+    "worker:seed-memes": "PYTHONPATH=services/ai-worker services/ai-worker/.venv/bin/python -m src.seed_memes",
+    "worker:test": "PYTHONPATH=services/ai-worker services/ai-worker/.venv/bin/pytest services/ai-worker/tests -v",
+    "watcher:dev": "PYTHONPATH=services/stream-watcher:services/ai-worker services/ai-worker/.venv/bin/python -m stream_watcher.watcher",
+    "watcher:test": "PYTHONPATH=services/stream-watcher:services/ai-worker services/ai-worker/.venv/bin/pytest services/stream-watcher/tests -v"
+  },
+  "devDependencies": {
+    "turbo": "^2.3.3",
+    "typescript": "^5.7.2"
+  }
+}

@@ -1,0 +1,47 @@
+name: Test & Deploy Clipper AI (Modal Serverless GPU)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  test-and-deploy-modal:
+    name: Run Tests & Deploy Open-Source Modal GPU Worker
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm & Node.js
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Run shared TypeScript tests
+        run: |
+          pnpm install --frozen-lockfile || pnpm install
+          pnpm test
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Deploy modal_app.py to Modal Serverless L4 GPU
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "Skipping Modal deploy (set MODAL_TOKEN_ID and MODAL_TOKEN_SECRET in GitHub Secrets to enable auto-deploy)."
+            exit 0
+          fi
+          pip install --no-cache-dir modal
+          modal deploy services/ai-worker/modal_app.py

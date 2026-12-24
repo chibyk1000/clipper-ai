@@ -1,0 +1,293 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  /* Clipper AI palette (dark obsidian + Kick neon green + electric violet) */
+  --bg: #09090b;
+  --card: #121216;
+  --ink: #f4f4f5;
+  --soft: #8d919b;
+  --line: #23232b;
+  --accent: #53fc18;
+  --accent-soft: #45e014;
+  --violet: #8b5cf6;
+  --stage: #0b0b0e;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-inter), Inter, system-ui, sans-serif;
+  overflow-x: clip;
+  letter-spacing: -0.005em;
+}
+
+/* Subtle ClipMint film-grain texture */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 200;
+  opacity: 0.032;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.font-display {
+  font-family: var(--font-inter-tight), var(--font-inter), system-ui, sans-serif;
+  letter-spacing: -0.035em;
+}
+
+/* ClipMint animated conic beam border */
+@property --a {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes beam-spin {
+  to {
+    --a: 360deg;
+  }
+}
+
+.cm-beam {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--a),
+    transparent 0 68%,
+    var(--accent) 80%,
+    var(--violet) 87%,
+    transparent 94%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: beam-spin 5.5s linear infinite;
+  pointer-events: none;
+}
+
+/* ClipMint spotlight hover card */
+.cm-spot {
+  position: relative;
+  --mx: 50%;
+  --my: 50%;
+}
+
+.cm-spot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s var(--ease);
+  background: radial-gradient(
+    420px circle at var(--mx) var(--my),
+    color-mix(in srgb, var(--accent) 9%, transparent),
+    transparent 45%
+  );
+  z-index: 1;
+}
+
+.cm-spot::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s var(--ease);
+  padding: 1px;
+  background: radial-gradient(
+    260px circle at var(--mx) var(--my),
+    var(--accent),
+    transparent 55%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  z-index: 2;
+}
+
+.cm-spot:hover::before,
+.cm-spot:hover::after {
+  opacity: 1;
+}
+
+/* ClipMint signature primary CTA button with slide-up accent fill & sheen */
+.cm-go {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg);
+  border: 1px solid var(--ink);
+  font-weight: 600;
+  isolation: isolate;
+  transition: color 0.3s var(--ease), transform 0.35s var(--ease), border-color 0.3s;
+}
+
+.cm-go::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--accent);
+  transform: translateY(102%);
+  transition: transform 0.45s var(--ease);
+}
+
+.cm-go:hover:not(:disabled) {
+  color: #050e03;
+  border-color: var(--accent);
+}
+
+.cm-go:hover:not(:disabled)::before {
+  transform: none;
+}
+
+.cm-go::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 40%;
+  left: -60%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  transform: skewX(-20deg);
+  transition: left 0.7s var(--ease);
+}
+
+.cm-go:hover:not(:disabled)::after {
+  left: 135%;
+}
+
+.cm-go:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+/* ClipMint secondary pill button */
+.cm-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 500;
+  transition: border-color 0.25s, background 0.25s, transform 0.3s var(--ease);
+}
+
+.cm-pill:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ink) 32%, transparent);
+}
+
+.cm-pill:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Animations */
+@keyframes cm-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.35em);
+    filter: blur(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+.cm-rise {
+  animation: cm-rise 0.75s var(--ease) both;
+}
+
+@keyframes cm-ping {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 65%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 7px transparent;
+  }
+}
+
+.cm-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: cm-ping 2.4s infinite;
+}
+
+@keyframes cm-shim {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
+}
+
+.cm-shimmer-text {
+  background: linear-gradient(90deg, var(--ink) 28%, var(--accent) 50%, var(--ink) 72%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: cm-shim 1.8s linear infinite;
+}
+
+@keyframes cm-grow-bar {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.cm-bar-grow {
+  transform-origin: left;
+  animation: cm-grow-bar 1.1s var(--ease) both 0.2s;
+}
+
+/* ClipMint dot-grid editor stage */
+.cm-stage-dots {
+  background-color: var(--stage);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Hide scrollbars on horizontal nav tabs */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

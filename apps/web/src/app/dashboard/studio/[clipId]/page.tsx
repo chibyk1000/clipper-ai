@@ -1,0 +1,90 @@
+import { notFound } from "next/navigation";
+import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { db, clips, projects, clipMemeInserts, memeAssets } from "@clipper/db";
+import type { EditedWord, LayoutMode, MemeInsertMode } from "@clipper/shared";
+import { getAuthContext } from "@/lib/auth";
+import { getMediaPublicUrl } from "@/lib/storage";
+import { ClipStudioEditor } from "@/components/studio/ClipStudioEditor";
+
+export default async function StudioClipPage({
+  params,
+}: {
+  params: Promise<{ clipId: string }>;
+}) {
+  const auth = await getAuthContext();
+  if (!auth) return null;
+
+  const { clipId } = await params;
+  const rows = await db
+    .select({ clip: clips, project: projects })
+    .from(clips)
+    .innerJoin(projects, eq(clips.projectId, projects.id))
+    .where(and(eq(clips.id, clipId), eq(projects.workspaceId, auth.workspace.id)))
+    .limit(1);
+
+  const row = rows[0];
+  if (!row) notFound();
+
+  const insertRows = await db
+    .select({
+      id: clipMemeInserts.id,
+      memeAssetId: clipMemeInserts.memeAssetId,
+      triggerMs: clipMemeInserts.triggerMs,
+      durationMs: clipMemeInserts.durationMs,
+      insertMode: clipMemeInserts.insertMode,
+      audioMixMode: clipMemeInserts.audioMixMode,
+      aiRationale: clipMemeInserts.aiRationale,
+      memeTitle: memeAssets.title,
+    })
+    .from(clipMemeInserts)
+    .innerJoin(memeAssets, eq(clipMemeInserts.memeAssetId, memeAssets.id))
+    .where(eq(clipMemeInserts.clipId, clipId));
+
+  const memeRows = await db
+    .select()
+    .from(memeAssets)
+    .where(or(isNull(memeAssets.workspaceId), eq(memeAssets.workspaceId, auth.workspace.id)))
+    .orderBy(desc(memeAssets.createdAt));
+
+  return (
+    <ClipStudioEditor
+      initialClip={{
+        id: row.clip.id,
+        projectId: row.project.id,
+        projectTitle: row.project.title,
+        projectDurationMs: (row.project.durationSeconds ?? 60) * 1000,
+        title: row.clip.title,
+        hookSummary: row.clip.hookSummary,
+        startMs: row.clip.startMs,
+        endMs: row.clip.endMs,
+        catchScore: row.clip.catchScore,
+        layoutMode: row.clip.layoutMode as LayoutMode,
+        facecamBox: row.clip.facecamBox,
+        captionStyle: row.clip.captionStyle,
+        editedWords: (row.clip.editedWords ?? []) as EditedWord[],
+        videoUrl: getMediaPublicUrl(row.clip.videoR2Key),
+        thumbnailUrl: getMediaPublicUrl(row.clip.thumbnailR2Key),
+        sourceFrameUrl: `/api/clips/${row.clip.id}/frame`,
+        renderStatus: row.clip.renderStatus,
+        memeInserts: insertRows.map((ins) => ({
+          id: ins.id,
+          memeAssetId: ins.memeAssetId,
+          memeTitle: ins.memeTitle,
+          triggerMs: ins.triggerMs,
+          durationMs: ins.durationMs,
+          insertMode: ins.insertMode as MemeInsertMode,
+          audioMixMode: ins.audioMixMode as "duck_original" | "mute_original" | "layer_sfx",
+          aiRationale: ins.aiRationale,
+        })),
+      }}
+      availableMemes={memeRows.map((m) => ({
+        id: m.id,
+        title: m.title,
+        category: m.category,
+        insertMode: m.insertMode,
+        durationMs: m.durationMs,
+        videoUrl: getMediaPublicUrl(m.videoR2Key),
+      }))}
+    />
+  );
+}

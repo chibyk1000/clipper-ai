@@ -1,0 +1,23 @@
+FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.12 \
+    python3-pip \
+    ffmpeg \
+    libass9 \
+    fonts-dejavu-core \
+    libgl1 \
+    libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip3 install --no-cache-dir -r requirements.txt \
+    faster-whisper \
+    ultralytics
+
+COPY src ./src
+ENV PYTHONPATH=/app
+ENV ASR_PROVIDER=whisperx
+ENV VISION_PROVIDER=yolo
+CMD ["python3", "-m", "src.worker"]
