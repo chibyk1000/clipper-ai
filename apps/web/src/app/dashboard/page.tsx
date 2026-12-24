@@ -18,6 +18,7 @@ import { db, projects, clips, aiGenerations, facelessShorts } from "@clipper/db"
 import { formatSecondsAsMinutes } from "@clipper/shared";
 import { getAuthContext } from "@/lib/auth";
 import { CreateProjectForm } from "@/components/CreateProjectForm";
+import { StopProjectButton } from "@/components/StopProjectButton";
 
 export default async function DashboardHomePage() {
   const auth = await getAuthContext();
@@ -297,13 +298,16 @@ export default async function DashboardHomePage() {
                         </span>
                       </td>
                       <td className="px-5 py-3.5 text-right">
-                        <Link
-                          href={`/dashboard/projects/${p.id}`}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] px-2.5 py-1 text-xs font-medium text-zinc-200 transition hover:border-[#53FC18]/50 hover:text-[#53FC18]"
-                        >
-                          View
-                          <ArrowUpRight className="h-3.5 w-3.5" />
-                        </Link>
+                        <div className="inline-flex items-center gap-2">
+                          {!isDone && !isFailed && <StopProjectButton projectId={p.id} />}
+                          <Link
+                            href={`/dashboard/projects/${p.id}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] px-2.5 py-1 text-xs font-medium text-zinc-200 transition hover:border-[#53FC18]/50 hover:text-[#53FC18]"
+                          >
+                            View
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   );

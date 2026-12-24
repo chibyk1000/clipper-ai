@@ -42,6 +42,10 @@ def get_conn(database_url: str) -> Iterator[psycopg.Connection]:
         yield conn
 
 
+class JobCancelledError(RuntimeError):
+    """Raised when a user or admin stops an in-flight job."""
+
+
 def update_project_stage(
     database_url: str,
     project_id: str,
@@ -54,6 +58,15 @@ def update_project_stage(
 ) -> None:
     with get_conn(database_url) as conn:
         with conn.cursor() as cur:
+            if status != "FAILED":
+                cur.execute(
+                    "SELECT status, error_message FROM projects WHERE id = %s",
+                    (project_id,),
+                )
+                row = cur.fetchone()
+                if row and row["status"] == "FAILED" and "stopped by" in str(row.get("error_message") or "").lower():
+                    raise JobCancelledError(f"Project {project_id} was stopped by user")
+
             cur.execute(
                 """
                 UPDATE projects

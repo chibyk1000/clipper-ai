@@ -300,9 +300,25 @@ export function AiStudioClient({ initialGenerations }: { initialGenerations: Gen
                       Failed: {g.errorMessage || "Generation error"}
                     </div>
                   ) : (
-                    <div className="flex h-full flex-col items-center justify-center text-xs text-zinc-400">
-                      <Loader2 className="mb-2 h-6 w-6 animate-spin text-[#53FC18]" />
-                      Generating with {g.modelId}...
+                    <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center text-xs text-zinc-400">
+                      <Loader2 className="h-6 w-6 animate-spin text-[#53FC18]" />
+                      <span>Generating with {g.modelId}...</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await fetch(`/api/studio/generate/${g.id}/cancel`, { method: "POST" });
+                          setGenerations((prev) =>
+                            prev.map((item) =>
+                              item.id === g.id
+                                ? { ...item, status: "failed", errorMessage: "Stopped by user" }
+                                : item
+                            )
+                          );
+                        }}
+                        className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20"
+                      >
+                        Stop
+                      </button>
                     </div>
                   )}
 

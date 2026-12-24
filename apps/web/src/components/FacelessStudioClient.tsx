@@ -247,6 +247,27 @@ export function FacelessStudioClient({ initialShorts }: { initialShorts: Faceles
                         <>
                           <Loader2 className="mb-2 h-6 w-6 animate-spin text-[#53FC18]" />
                           <span>{s.progress}%</span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await fetch(`/api/faceless/${s.id}/cancel`, { method: "POST" });
+                              setShorts((prev) =>
+                                prev.map((item) =>
+                                  item.id === s.id
+                                    ? {
+                                        ...item,
+                                        status: "failed",
+                                        stageMessage: "Stopped by user",
+                                        errorMessage: "Stopped by user",
+                                      }
+                                    : item
+                                )
+                              );
+                            }}
+                            className="mt-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20"
+                          >
+                            Stop
+                          </button>
                         </>
                       )}
                     </div>

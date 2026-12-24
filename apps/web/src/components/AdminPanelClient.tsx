@@ -172,6 +172,27 @@ export function AdminPanelClient({
     }
   }
 
+  async function cancelJob(job: AdminJobRow) {
+    setBusyId(job.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/admin/jobs/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: job.kind, targetId: job.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Stop failed");
+      setNotice(`Stopped ${job.kind} (${job.id.slice(0, 8)}).`);
+      router.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Stop failed");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function deleteMeme(meme: AdminMemeRow) {
     if (!confirm(`Delete meme "${meme.title}"?`)) return;
     setBusyId(meme.id);
@@ -523,15 +544,27 @@ export function AdminPanelClient({
                       {new Date(job.createdAt).toLocaleString()}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        disabled={busyId === job.id}
-                        onClick={() => retryJob(job)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] px-2.5 py-1.5 text-xs text-zinc-200 hover:border-[#53FC18]/50 hover:text-[#53FC18] disabled:opacity-50"
-                      >
-                        <RefreshCw className="h-3 w-3" />
-                        Retry GPU
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        {!isDone && !isFailed && (
+                          <button
+                            type="button"
+                            disabled={busyId === job.id}
+                            onClick={() => cancelJob(job)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                          >
+                            Stop
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busyId === job.id}
+                          onClick={() => retryJob(job)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] px-2.5 py-1.5 text-xs text-zinc-200 hover:border-[#53FC18]/50 hover:text-[#53FC18] disabled:opacity-50"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          Retry GPU
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );

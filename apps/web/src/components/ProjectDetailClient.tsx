@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, RefreshCw, Check, Flame, AlertCircle } from "lucide-react";
+import { ArrowLeft, RefreshCw, Check, Flame, AlertCircle, Square, Loader2 } from "lucide-react";
 import { PIPELINE_STAGES } from "@clipper/shared";
 import {
   ClipStudioCard,
@@ -44,6 +44,27 @@ export function ProjectDetailClient({
 }) {
   const [data, setData] = useState<ProjectDetailPayload>(initialData);
   const [sortBy, setSortBy] = useState<"score" | "time">("score");
+  const [stopping, setStopping] = useState(false);
+
+  async function handleStopProject() {
+    setStopping(true);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/cancel`, { method: "POST" });
+      if (res.ok) {
+        setData((prev) => ({
+          ...prev,
+          project: {
+            ...prev.project,
+            status: "FAILED",
+            stageMessage: "Stopped by user",
+            errorMessage: "Stopped by user",
+          },
+        }));
+      }
+    } finally {
+      setStopping(false);
+    }
+  }
 
   const fetchLatest = useCallback(async () => {
     const res = await fetch(`/api/projects/${projectId}`, { cache: "no-store" });
@@ -184,6 +205,25 @@ export function ProjectDetailClient({
               className="h-full rounded-full bg-[#53FC18] transition-all duration-500"
               style={{ width: `${Math.max(8, project.progress)}%` }}
             />
+          </div>
+
+          <div className="mt-6 flex items-center justify-between gap-3 border-t border-[var(--line)] pt-4">
+            <span className="text-xs text-[var(--soft)]">
+              Stuck or want to cancel? Stopping refunds unused credits.
+            </span>
+            <button
+              type="button"
+              disabled={stopping}
+              onClick={handleStopProject}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
+            >
+              {stopping ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Square className="h-3 w-3 fill-current" />
+              )}
+              {stopping ? "Stopping…" : "Stop Processing"}
+            </button>
           </div>
         </div>
       </section>
