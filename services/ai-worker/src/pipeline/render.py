@@ -371,28 +371,49 @@ def render_vertical_clip_with_memes(
         wm_w = max(120, min(1040, int(round(1080 * (scale_pct / 100.0))) // 2 * 2))
         max_h = 720
 
+        raw_ox = campaign_plan.get("imageOffsetX")
+        raw_oy = campaign_plan.get("imageOffsetY")
+
+        def _px(val: Any, default_px: int, lo: int, hi: int) -> int:
+            if val is None or val == "":
+                return default_px
+            try:
+                return max(lo, min(hi, int(round(float(val)))))
+            except (TypeError, ValueError):
+                return default_px
+
         if placement == "top_left_watermark":
-            pos_x, pos_y = "36", "96"
+            ox, oy = _px(raw_ox, 36, -540, 900), _px(raw_oy, 96, -960, 1600)
+            pos_x, pos_y = f"{ox}", f"{oy}"
         elif placement in ("top_right_watermark", "top_right_badge"):
-            pos_x, pos_y = "W-w-36", "96"
+            ox, oy = _px(raw_ox, 36, -540, 900), _px(raw_oy, 96, -960, 1600)
+            pos_x, pos_y = f"W-w-({ox})", f"{oy}"
         elif placement == "top_center":
-            pos_x, pos_y = "(W-w)/2", "96"
+            ox, oy = _px(raw_ox, 0, -540, 540), _px(raw_oy, 96, -960, 1600)
+            pos_x, pos_y = f"(W-w)/2{ox:+d}", f"{oy}"
         elif placement == "bottom_left_watermark":
-            pos_x, pos_y = "36", "H-h-260"
+            ox, oy = _px(raw_ox, 36, -540, 900), _px(raw_oy, 260, -960, 1600)
+            pos_x, pos_y = f"{ox}", f"H-h-({oy})"
         elif placement == "bottom_right_watermark":
-            pos_x, pos_y = "W-w-36", "H-h-260"
+            ox, oy = _px(raw_ox, 36, -540, 900), _px(raw_oy, 260, -960, 1600)
+            pos_x, pos_y = f"W-w-({ox})", f"H-h-({oy})"
         elif placement == "bottom_center":
-            pos_x, pos_y = "(W-w)/2", "H-h-260"
+            ox, oy = _px(raw_ox, 0, -540, 540), _px(raw_oy, 260, -960, 1600)
+            pos_x, pos_y = f"(W-w)/2{ox:+d}", f"H-h-({oy})"
         elif placement == "center":
-            pos_x, pos_y = "(W-w)/2", "(H-h)/2"
+            ox, oy = _px(raw_ox, 0, -540, 540), _px(raw_oy, 0, -960, 960)
+            pos_x, pos_y = f"(W-w)/2{ox:+d}", f"(H-h)/2{oy:+d}"
         elif placement == "top_banner":
             wm_w = max(wm_w, 860)
-            pos_x, pos_y = "(W-w)/2", "110"
+            ox, oy = _px(raw_ox, 0, -540, 540), _px(raw_oy, 110, -960, 1600)
+            pos_x, pos_y = f"(W-w)/2{ox:+d}", f"{oy}"
         elif placement == "end_card":
             wm_w = max(wm_w, 780)
-            pos_x, pos_y = "(W-w)/2", "H-h-280"
+            ox, oy = _px(raw_ox, 0, -540, 540), _px(raw_oy, 260, -960, 1600)
+            pos_x, pos_y = f"(W-w)/2{ox:+d}", f"H-h-({oy})"
         else:  # bottom_card
-            pos_x, pos_y = "W-w-40", "H-h-300"
+            ox, oy = _px(raw_ox, 36, -540, 900), _px(raw_oy, 260, -960, 1600)
+            pos_x, pos_y = f"W-w-({ox})", f"H-h-({oy})"
 
         if img_dur <= 0:
             t0, t1 = 0.0, spliced_dur_s

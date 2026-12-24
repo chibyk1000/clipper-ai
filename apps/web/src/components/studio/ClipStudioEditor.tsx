@@ -27,6 +27,11 @@ import {
   type MemeInsertMode,
 } from "@clipper/shared";
 import { FacecamBoxEditor, type NormalizedBox } from "./FacecamBoxEditor";
+import {
+  getDefaultWatermarkOffsets,
+  getWatermarkAxisMeta,
+  getWatermarkPreviewStyle,
+} from "@/lib/campaign-helpers";
 
 export interface StudioMemeInsert {
   id?: string;
@@ -406,31 +411,17 @@ export function ClipStudioEditor({
                 </div>
               )}
 
-              {/* Live Watermark Image Preview (updates instantly as you resize/move!) */}
+              {/* Live Watermark Image Preview (1:1 exact px mapping to 1080x1920 render) */}
               {showLiveOverlay && overlayConfig.enableImageOverlay && overlayImageUrl && (
                 <div
-                  className={`pointer-events-none absolute z-10 transition-all duration-150 ${
-                    overlayConfig.imagePlacement === "top_left_watermark"
-                      ? "left-3 top-5"
-                      : overlayConfig.imagePlacement === "top_right_watermark" ||
-                          overlayConfig.imagePlacement === "top_right_badge"
-                        ? "right-3 top-5"
-                        : overlayConfig.imagePlacement === "top_center" ||
-                            overlayConfig.imagePlacement === "top_banner"
-                          ? "left-1/2 top-5 -translate-x-1/2"
-                          : overlayConfig.imagePlacement === "bottom_left_watermark"
-                            ? "bottom-14 left-3"
-                            : overlayConfig.imagePlacement === "bottom_center" ||
-                                overlayConfig.imagePlacement === "end_card"
-                              ? "bottom-14 left-1/2 -translate-x-1/2"
-                              : overlayConfig.imagePlacement === "center"
-                                ? "left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
-                                : "bottom-14 right-3"
-                  }`}
-                  style={{
-                    width: `${Math.max(12, Math.min(96, overlayConfig.imageScalePct))}%`,
-                    opacity: overlayConfig.imageOpacity,
-                  }}
+                  className="pointer-events-none absolute z-10 transition-[width,opacity] duration-100"
+                  style={getWatermarkPreviewStyle(
+                    overlayConfig.imagePlacement,
+                    overlayConfig.imageScalePct,
+                    overlayConfig.imageOpacity,
+                    overlayConfig.imageOffsetX,
+                    overlayConfig.imageOffsetY
+                  )}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -800,18 +791,28 @@ export function ClipStudioEditor({
                     </label>
                   )}
 
-                  {overlayImageUrl && overlayConfig.enableImageOverlay && (
+                  {overlayImageUrl && overlayConfig.enableImageOverlay && (() => {
+                    const axis = getWatermarkAxisMeta(overlayConfig.imagePlacement);
+                    const defOff = getDefaultWatermarkOffsets(overlayConfig.imagePlacement);
+                    const curX = overlayConfig.imageOffsetX ?? defOff.x;
+                    const curY = overlayConfig.imageOffsetY ?? defOff.y;
+                    return (
                     <div className="space-y-3 pt-1">
                       <label className="grid gap-1 text-[11.5px] text-zinc-400">
-                        Position on video
+                        Anchor position
                         <select
                           value={overlayConfig.imagePlacement}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const nextPlacement = e.target
+                              .value as ClipOverlayConfig["imagePlacement"];
+                            const nextDef = getDefaultWatermarkOffsets(nextPlacement);
                             setOverlayConfig((prev) => ({
                               ...prev,
-                              imagePlacement: e.target.value as ClipOverlayConfig["imagePlacement"],
-                            }))
-                          }
+                              imagePlacement: nextPlacement,
+                              imageOffsetX: nextDef.x,
+                              imageOffsetY: nextDef.y,
+                            }));
+                          }}
                           className="h-9 rounded-lg border border-[var(--line)] bg-[var(--card)] px-2.5 text-xs text-white"
                         >
                           <option value="bottom_right_watermark">Bottom-Right</option>
@@ -825,6 +826,106 @@ export function ClipStudioEditor({
                           <option value="end_card">Closing End Card</option>
                         </select>
                       </label>
+
+                      {/* Pixel Distance from Sides (1080x1920 canvas) */}
+                      <div className="space-y-2.5 rounded-xl border border-white/[0.06] bg-zinc-900/60 p-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">
+                            Position Offset (1080×1920 px)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOverlayConfig((prev) => ({
+                                ...prev,
+                                imageOffsetX: defOff.x,
+                                imageOffsetY: defOff.y,
+                              }))
+                            }
+                            className="text-[10.5px] text-zinc-400 hover:text-[#53FC18]"
+                          >
+                            Reset
+                          </button>
+                        </div>
+
+                        <div className="grid gap-1 text-[11.5px] text-zinc-300">
+                          <div className="flex items-center justify-between gap-2">
+                            <span>{axis.xLabel}</span>
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min={axis.xMin}
+                                max={axis.xMax}
+                                value={curX}
+                                onChange={(e) =>
+                                  setOverlayConfig((prev) => ({
+                                    ...prev,
+                                    imageOffsetX: Math.max(
+                                      axis.xMin,
+                                      Math.min(axis.xMax, Math.round(Number(e.target.value) || 0))
+                                    ),
+                                  }))
+                                }
+                                className="h-6 w-16 rounded border border-[var(--line)] bg-[var(--bg)] px-1.5 text-right font-mono text-[11px] text-[#53FC18]"
+                              />
+                              <span className="text-[10.5px] text-zinc-500">px</span>
+                            </div>
+                          </div>
+                          <input
+                            type="range"
+                            min={axis.xMin}
+                            max={axis.xMax}
+                            step={2}
+                            value={curX}
+                            onChange={(e) =>
+                              setOverlayConfig((prev) => ({
+                                ...prev,
+                                imageOffsetX: Number(e.target.value),
+                              }))
+                            }
+                            className="accent-[#53FC18]"
+                          />
+                        </div>
+
+                        <div className="grid gap-1 text-[11.5px] text-zinc-300">
+                          <div className="flex items-center justify-between gap-2">
+                            <span>{axis.yLabel}</span>
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min={axis.yMin}
+                                max={axis.yMax}
+                                value={curY}
+                                onChange={(e) =>
+                                  setOverlayConfig((prev) => ({
+                                    ...prev,
+                                    imageOffsetY: Math.max(
+                                      axis.yMin,
+                                      Math.min(axis.yMax, Math.round(Number(e.target.value) || 0))
+                                    ),
+                                  }))
+                                }
+                                className="h-6 w-16 rounded border border-[var(--line)] bg-[var(--bg)] px-1.5 text-right font-mono text-[11px] text-[#53FC18]"
+                              />
+                              <span className="text-[10.5px] text-zinc-500">px</span>
+                            </div>
+                          </div>
+                          <input
+                            type="range"
+                            min={axis.yMin}
+                            max={axis.yMax}
+                            step={4}
+                            value={curY}
+                            onChange={(e) =>
+                              setOverlayConfig((prev) => ({
+                                ...prev,
+                                imageOffsetY: Number(e.target.value),
+                              }))
+                            }
+                            className="accent-[#53FC18]"
+                          />
+                        </div>
+                      </div>
 
                       <label className="grid gap-1 text-[11.5px] text-zinc-300">
                         <span className="flex items-center justify-between">
@@ -885,7 +986,8 @@ export function ClipStudioEditor({
                         Keep visible for entire clip
                       </label>
                     </div>
-                  )}
+                    );
+                  })()}
                 </div>
 
                 {/* Built-in Text Components (Hook / Corner Badge / CTA) */}

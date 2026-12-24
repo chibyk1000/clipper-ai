@@ -44,14 +44,15 @@ def test_free_tier_720p_and_dynamic_keyframes_render(tmp_path: Path):
 
 def test_large_watermark_and_custom_overlay_render(tmp_path: Path):
     import subprocess
-    from src.ffmpeg_utils import get_ffmpeg_bin
+    from src.ffmpeg_utils import resolve_ffmpeg_binaries
 
+    ffmpeg_bin, _ = resolve_ffmpeg_binaries()
     src = generate_synthetic_stream_video(tmp_path / "src_wm.mp4", duration_sec=6)
     wm_path = tmp_path / "logo.png"
     # Generate a wide 400x120 RGBA transparent watermark PNG via FFmpeg
     subprocess.run(
         [
-            get_ffmpeg_bin(),
+            ffmpeg_bin,
             "-y",
             "-f",
             "lavfi",
@@ -83,9 +84,11 @@ def test_large_watermark_and_custom_overlay_render(tmp_path: Path):
         target_resolution="1080p",
         campaign_plan={
             "enableImageOverlay": True,
-            "imagePlacement": "bottom_center",
+            "imagePlacement": "bottom_right_watermark",
             "imageScalePct": 75,
             "imageOpacity": 0.85,
+            "imageOffsetX": 84,
+            "imageOffsetY": 340,
             "imageDurationSec": 0,
             "enableHook": True,
             "hookText": "WATCH THIS",

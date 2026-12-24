@@ -494,6 +494,8 @@ export const campaigns = pgTable(
           | "end_card";
         imageOpacity?: number;
         imageScalePct?: number;
+        imageOffsetX?: number;
+        imageOffsetY?: number;
         imageStartPct: number;
         imageDurationSec: number;
         textOverlays: Array<{

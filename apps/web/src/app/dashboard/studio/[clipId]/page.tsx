@@ -3,6 +3,7 @@ import { and, desc, eq, isNull, or } from "drizzle-orm";
 import { db, clips, projects, clipMemeInserts, memeAssets, campaigns } from "@clipper/db";
 import type { ClipOverlayConfig, EditedWord, LayoutMode, MemeInsertMode } from "@clipper/shared";
 import { getAuthContext } from "@/lib/auth";
+import { getDefaultWatermarkOffsets } from "@/lib/campaign-helpers";
 import { getMediaPublicUrl } from "@/lib/storage";
 import { ClipStudioEditor } from "@/components/studio/ClipStudioEditor";
 
@@ -53,6 +54,8 @@ export default async function StudioClipPage({
     imagePlacement: "bottom_right_watermark",
     imageOpacity: 0.9,
     imageScalePct: 42,
+    imageOffsetX: 36,
+    imageOffsetY: 260,
     imageStartPct: 0,
     imageDurationSec: 0,
     enableHookOverlay: false,
@@ -70,7 +73,15 @@ export default async function StudioClipPage({
   };
 
   if (savedStyle?.overlayConfig) {
-    overlayConfig = { ...overlayConfig, ...savedStyle.overlayConfig };
+    const mergedPlacement =
+      savedStyle.overlayConfig.imagePlacement ?? overlayConfig.imagePlacement;
+    const defOff = getDefaultWatermarkOffsets(mergedPlacement);
+    overlayConfig = {
+      ...overlayConfig,
+      ...savedStyle.overlayConfig,
+      imageOffsetX: savedStyle.overlayConfig.imageOffsetX ?? defOff.x,
+      imageOffsetY: savedStyle.overlayConfig.imageOffsetY ?? defOff.y,
+    };
   } else {
     const campId = (row.project.settings as Record<string, unknown> | null)?.campaignId;
     if (typeof campId === "string" && campId) {
@@ -81,12 +92,16 @@ export default async function StudioClipPage({
         .limit(1);
       if (camp?.draftPlan) {
         const dp = camp.draftPlan;
+        const placement = dp.imagePlacement ?? "bottom_right_watermark";
+        const defOff = getDefaultWatermarkOffsets(placement);
         overlayConfig = {
           enableImageOverlay: Boolean(dp.enableImageOverlay ?? true) && Boolean(camp.generatedImageR2Key),
           imageR2Key: camp.generatedImageR2Key ?? null,
-          imagePlacement: dp.imagePlacement ?? "bottom_right_watermark",
+          imagePlacement: placement,
           imageOpacity: dp.imageOpacity ?? 0.9,
           imageScalePct: dp.imageScalePct ?? 42,
+          imageOffsetX: dp.imageOffsetX ?? defOff.x,
+          imageOffsetY: dp.imageOffsetY ?? defOff.y,
           imageStartPct: dp.imageStartPct ?? 0,
           imageDurationSec: dp.imageDurationSec ?? 0,
           enableHookOverlay: Boolean(dp.enableHookOverlay),

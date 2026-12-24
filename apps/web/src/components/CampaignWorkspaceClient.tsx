@@ -30,6 +30,10 @@ import type { CampaignItem } from "@/components/CampaignsClient";
 import { CreateProjectForm } from "@/components/CreateProjectForm";
 import { StopProjectButton } from "@/components/StopProjectButton";
 import { DeleteProjectButton } from "@/components/DeleteProjectButton";
+import {
+  getDefaultWatermarkOffsets,
+  getWatermarkAxisMeta,
+} from "@/lib/campaign-helpers";
 
 export interface CampaignProjectRow {
   id: string;
@@ -539,29 +543,83 @@ export function CampaignWorkspaceClient({
             </button>
 
             <div className="space-y-2.5 rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
-              <label className="grid gap-1 text-[11px] font-medium text-zinc-400">
-                Watermark / Graphic Placement
-                <select
-                  value={plan.imagePlacement || "bottom_right_watermark"}
-                  onChange={(e) =>
-                    patchPlan({
-                      imagePlacement: e.target.value as CampaignDraftPlan["imagePlacement"],
-                    })
-                  }
-                  className="h-8 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2 text-xs text-white outline-none focus:border-[#53FC18]"
-                >
-                  <option value="bottom_right_watermark">Bottom-Right Watermark (Organic)</option>
-                  <option value="top_right_watermark">Top-Right Watermark (Organic)</option>
-                  <option value="top_left_watermark">Top-Left Watermark (Organic)</option>
-                  <option value="bottom_left_watermark">Bottom-Left Watermark (Organic)</option>
-                  <option value="top_center">Top Center</option>
-                  <option value="bottom_center">Bottom Center</option>
-                  <option value="center">Center</option>
-                  <option value="top_banner">Top Banner</option>
-                  <option value="bottom_card">Bottom Promo Card</option>
-                  <option value="end_card">Closing End Card</option>
-                </select>
-              </label>
+              {(() => {
+                const placement = plan.imagePlacement || "bottom_right_watermark";
+                const axis = getWatermarkAxisMeta(placement);
+                const defOff = getDefaultWatermarkOffsets(placement);
+                const curX = plan.imageOffsetX ?? defOff.x;
+                const curY = plan.imageOffsetY ?? defOff.y;
+                return (
+                  <>
+                    <label className="grid gap-1 text-[11px] font-medium text-zinc-400">
+                      Watermark / Graphic Placement
+                      <select
+                        value={placement}
+                        onChange={(e) => {
+                          const next = e.target.value as CampaignDraftPlan["imagePlacement"];
+                          const nextDef = getDefaultWatermarkOffsets(next);
+                          patchPlan({
+                            imagePlacement: next,
+                            imageOffsetX: nextDef.x,
+                            imageOffsetY: nextDef.y,
+                          });
+                        }}
+                        className="h-8 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2 text-xs text-white outline-none focus:border-[#53FC18]"
+                      >
+                        <option value="bottom_right_watermark">Bottom-Right Watermark (Organic)</option>
+                        <option value="top_right_watermark">Top-Right Watermark (Organic)</option>
+                        <option value="top_left_watermark">Top-Left Watermark (Organic)</option>
+                        <option value="bottom_left_watermark">Bottom-Left Watermark (Organic)</option>
+                        <option value="top_center">Top Center</option>
+                        <option value="bottom_center">Bottom Center</option>
+                        <option value="center">Center</option>
+                        <option value="top_banner">Top Banner</option>
+                        <option value="bottom_card">Bottom Promo Card</option>
+                        <option value="end_card">Closing End Card</option>
+                      </select>
+                    </label>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="grid gap-1 text-[10.5px] text-zinc-400">
+                        <span>{axis.xLabel}</span>
+                        <input
+                          type="number"
+                          min={axis.xMin}
+                          max={axis.xMax}
+                          value={curX}
+                          onChange={(e) =>
+                            patchPlan({
+                              imageOffsetX: Math.max(
+                                axis.xMin,
+                                Math.min(axis.xMax, Math.round(Number(e.target.value) || 0))
+                              ),
+                            })
+                          }
+                          className="h-8 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2 font-mono text-xs text-white outline-none focus:border-[#53FC18]"
+                        />
+                      </label>
+                      <label className="grid gap-1 text-[10.5px] text-zinc-400">
+                        <span>{axis.yLabel}</span>
+                        <input
+                          type="number"
+                          min={axis.yMin}
+                          max={axis.yMax}
+                          value={curY}
+                          onChange={(e) =>
+                            patchPlan({
+                              imageOffsetY: Math.max(
+                                axis.yMin,
+                                Math.min(axis.yMax, Math.round(Number(e.target.value) || 0))
+                              ),
+                            })
+                          }
+                          className="h-8 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2 font-mono text-xs text-white outline-none focus:border-[#53FC18]"
+                        />
+                      </label>
+                    </div>
+                  </>
+                );
+              })()}
 
               <div className="grid grid-cols-2 gap-2">
                 <label className="grid gap-1 text-[10.5px] text-zinc-400">

@@ -329,6 +329,16 @@ def process_project(project_id: str, config: WorkerConfig) -> None:
                                     "imagePlacement": campaign_plan.get("imagePlacement", "bottom_right_watermark"),
                                     "imageOpacity": float(campaign_plan.get("imageOpacity", 0.9)),
                                     "imageScalePct": float(campaign_plan.get("imageScalePct", 42)),
+                                    **(
+                                        {"imageOffsetX": int(round(float(campaign_plan["imageOffsetX"])))}
+                                        if campaign_plan.get("imageOffsetX") is not None
+                                        else {}
+                                    ),
+                                    **(
+                                        {"imageOffsetY": int(round(float(campaign_plan["imageOffsetY"])))}
+                                        if campaign_plan.get("imageOffsetY") is not None
+                                        else {}
+                                    ),
                                     "imageStartPct": float(campaign_plan.get("imageStartPct", 0)),
                                     "imageDurationSec": float(campaign_plan.get("imageDurationSec", 0)),
                                     "enableHookOverlay": bool(campaign_plan.get("enableHookOverlay", False)),
