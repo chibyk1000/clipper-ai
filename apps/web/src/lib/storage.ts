@@ -1,6 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { S3Client, PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import {
+  S3Client,
+  PutObjectCommand,
+  DeleteObjectCommand,
+  GetObjectCommand,
+} from "@aws-sdk/client-s3";
 
 const WORKSPACE_ROOT = path.resolve(process.cwd(), "../..");
 
@@ -122,4 +127,33 @@ export async function deleteStoredObjects(
       }
     })
   );
+}
+
+export async function readStoredJson<T = unknown>(
+  key: string | null | undefined
+): Promise<T | null> {
+  if (!key) return null;
+  try {
+    if (getStorageBackend() === "s3") {
+      const bucket = process.env.S3_BUCKET ?? "clipper-ai";
+      const s3 = new S3Client({
+        region: process.env.S3_REGION ?? "auto",
+        endpoint: cleanS3Endpoint(process.env.S3_ENDPOINT, bucket),
+        forcePathStyle: true,
+        credentials: {
+          accessKeyId: process.env.S3_ACCESS_KEY_ID ?? "",
+          secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? "",
+        },
+      });
+      const out = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+      const raw = await out.Body?.transformToString("utf-8");
+      return raw ? (JSON.parse(raw) as T) : null;
+    }
+
+    const fullPath = resolveLocalMediaPath(key);
+    const raw = await fs.readFile(fullPath, "utf-8");
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
 }

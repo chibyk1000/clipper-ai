@@ -118,6 +118,22 @@ def process_project(project_id: str, config: WorkerConfig) -> None:
         duration_ms = ingested.metadata.duration_ms
         duration_sec = max(1, duration_ms // 1000)
 
+        # Cache ingested URL/stream source to R2 so future clip renders & edits never re-hit YouTube!
+        if not project.get("source_r2_key") and ingested.local_video_path.exists():
+            try:
+                if ingested.local_video_path.stat().st_size <= 2 * 1024 * 1024 * 1024:
+                    cached_source_key = f"projects/{project_id}/source.mp4"
+                    storage.upload_file(ingested.local_video_path, cached_source_key, content_type="video/mp4")
+                    with get_conn(config.database_url) as conn:
+                        with conn.cursor() as cur:
+                            cur.execute(
+                                "UPDATE projects SET source_r2_key = %s, updated_at = NOW() WHERE id = %s",
+                                (cached_source_key, project_id),
+                            )
+                        conn.commit()
+            except Exception as cache_exc:
+                print(f"[orchestrator] Non-fatal source R2 cache skip: {cache_exc}")
+
         # Settle actual duration against reserved credits
         settle_or_refund_credits(config.database_url, workspace_id, project_id, actual_seconds=duration_sec)
 
@@ -152,13 +168,16 @@ def process_project(project_id: str, config: WorkerConfig) -> None:
             f"Scoring high-catching moments ({asr_used} + Audio Hype + Visual Action)...",
             transcript_r2_key=transcript_key,
         )
-        candidates = find_high_catching_moments(
+        # Discover up to 20 non-overlapping moments across the entire video:
+        # Top `target_clips` are rendered immediately; the rest are saved as one-click renderable candidates!
+        discovery_count = max(target_clips, 20)
+        all_candidates = find_high_catching_moments(
             words=words,
             audio_hype=audio_hype,
             visual=visual_profile,
             duration_ms=duration_ms,
             config=config,
-            target_count=target_clips,
+            target_count=discovery_count,
             min_clip_s=min_clip_s,
             max_clip_s=max_clip_s,
             topic_prompt=topic_prompt,
@@ -177,7 +196,10 @@ def process_project(project_id: str, config: WorkerConfig) -> None:
                 )
                 for r in fb_rows
             ]
-            candidates = rerank_candidates_for_workspace(candidates, fb_samples)
+            all_candidates = rerank_candidates_for_workspace(all_candidates, fb_samples)
+
+        candidates = all_candidates[:target_clips]
+        extra_candidates = all_candidates[target_clips:]
 
         # Persist detected hype events for timeline visibility
         hype_rows = [
@@ -376,12 +398,91 @@ def process_project(project_id: str, config: WorkerConfig) -> None:
                 ],
             )
 
+        # Save all additional detected moments as fast-access unrendered candidates
+        base_overlay_block = (
+            {
+                "overlayConfig": {
+                    "enableImageOverlay": bool(campaign_plan.get("enableImageOverlay", True)),
+                    "imageR2Key": campaign_image_r2_key,
+                    "imagePlacement": campaign_plan.get("imagePlacement", "bottom_right_watermark"),
+                    "imageOpacity": float(campaign_plan.get("imageOpacity", 0.9)),
+                    "imageScalePct": float(campaign_plan.get("imageScalePct", 42)),
+                    **(
+                        {"imageOffsetX": int(round(float(campaign_plan["imageOffsetX"])))}
+                        if campaign_plan.get("imageOffsetX") is not None
+                        else {}
+                    ),
+                    **(
+                        {"imageOffsetY": int(round(float(campaign_plan["imageOffsetY"])))}
+                        if campaign_plan.get("imageOffsetY") is not None
+                        else {}
+                    ),
+                    "imageStartPct": float(campaign_plan.get("imageStartPct", 0)),
+                    "imageDurationSec": float(campaign_plan.get("imageDurationSec", 0)),
+                    "enableHookOverlay": bool(campaign_plan.get("enableHookOverlay", False)),
+                    "hookText": str(campaign_plan.get("hookText") or ""),
+                    "enableBadgeOverlay": bool(campaign_plan.get("enableBadgeOverlay", False)),
+                    "badgeText": str(campaign_plan.get("badgeText") or ""),
+                    "enableCtaOverlay": bool(campaign_plan.get("enableCtaOverlay", False)),
+                    "ctaText": str(campaign_plan.get("ctaText") or ""),
+                    "textOverlays": list(campaign_plan.get("textOverlays") or []),
+                }
+            }
+            if campaign_plan
+            else {}
+        )
+        for cand in extra_candidates:
+            rel_words = [
+                WordTimestamp(
+                    text=w.text,
+                    start_ms=max(0, w.start_ms - cand.start_ms),
+                    end_ms=max(50, w.end_ms - cand.start_ms),
+                    speaker=w.speaker,
+                    confidence=w.confidence,
+                )
+                for w in words
+                if w.end_ms > cand.start_ms and w.start_ms < cand.end_ms
+            ]
+            save_generated_clip(
+                database_url=config.database_url,
+                project_id=project_id,
+                clip_data={
+                    "title": cand.title,
+                    "hook_summary": cand.hook_summary,
+                    "start_ms": cand.start_ms,
+                    "end_ms": cand.end_ms,
+                    "catch_score": cand.catch_score,
+                    "score_breakdown": cand.score_breakdown,
+                    "layout_mode": req_layout,
+                    "facecam_box": override_facecam,
+                    "crop_keyframes": None,
+                    "caption_style": {
+                        "presetId": caption_preset,
+                        **base_overlay_block,
+                    },
+                    "edited_words": [
+                        {"text": w.text, "startMs": w.start_ms, "endMs": w.end_ms, "speaker": w.speaker}
+                        for w in rel_words
+                    ],
+                    "meme_intensity": meme_intensity,
+                    "video_r2_key": None,
+                    "thumbnail_r2_key": None,
+                },
+                meme_inserts=[],
+                render_status="candidate",
+            )
+
+        extra_note = (
+            f" + {len(extra_candidates)} more detected moments ready to render"
+            if extra_candidates
+            else ""
+        )
         update_project_stage(
             config.database_url,
             project_id,
             "COMPLETED",
             100,
-            f"Generated {len(candidates)} high-catching clips with AI memes & captions.",
+            f"Rendered top {len(candidates)} clips{extra_note}.",
         )
     except Exception as exc:
         traceback.print_exc()
@@ -445,6 +546,21 @@ def rerender_single_clip(clip_id: str, config: WorkerConfig) -> None:
             storage=storage,
             max_height=config.max_ingest_height,
         )
+        # Opportunistically cache source MP4 to R2 on older URL projects so subsequent renders are instant
+        if not clip.get("source_r2_key") and ingested.local_video_path.exists():
+            try:
+                if ingested.local_video_path.stat().st_size <= 2 * 1024 * 1024 * 1024:
+                    cached_source_key = f"projects/{clip['project_id']}/source.mp4"
+                    storage.upload_file(ingested.local_video_path, cached_source_key, content_type="video/mp4")
+                    with get_conn(config.database_url) as conn:
+                        with conn.cursor() as cur:
+                            cur.execute(
+                                "UPDATE projects SET source_r2_key = %s, updated_at = NOW() WHERE id = %s",
+                                (cached_source_key, clip["project_id"]),
+                            )
+                        conn.commit()
+            except Exception:
+                pass
         planned = [
             PlannedMemeInsert(
                 meme_asset_id=str(r["meme_asset_id"]),
@@ -460,7 +576,6 @@ def rerender_single_clip(clip_id: str, config: WorkerConfig) -> None:
             )
             for r in insert_rows
         ]
-        meme_files = _ensure_local_memes(planned, storage, config.work_dir / "meme_cache")
         words = [
             WordTimestamp(
                 text=str(w["text"]),
@@ -470,6 +585,64 @@ def rerender_single_clip(clip_id: str, config: WorkerConfig) -> None:
             )
             for w in (clip.get("edited_words") or [])
         ]
+
+        # First-time render of a candidate or custom clip: auto-reframe + optionally plan AI memes!
+        resolved_layout = str(clip.get("layout_mode") or "auto")
+        resolved_facecam = clip.get("facecam_box")
+        resolved_keyframes = clip.get("crop_keyframes")
+        if resolved_layout == "auto" or not resolved_keyframes:
+            reframe = plan_reframe_for_clip(
+                video_path=ingested.local_video_path,
+                start_ms=int(clip["start_ms"]),
+                end_ms=int(clip["end_ms"]),
+                requested_layout=resolved_layout,
+                config=config,
+                override_facecam_box=resolved_facecam,
+            )
+            resolved_layout = reframe.layout_mode
+            resolved_facecam = reframe.facecam_box
+            resolved_keyframes = reframe.crop_keyframes
+
+        meme_intensity = str(clip.get("meme_intensity") or "off")
+        if not planned and not clip.get("video_r2_key") and meme_intensity != "off":
+            clip_dur_ms = max(1000, int(clip["end_ms"]) - int(clip["start_ms"]))
+            ws_memes = fetch_meme_assets(config.database_url, str(clip["workspace_id"]))
+            planned = plan_meme_inserts(
+                clip_words=words,
+                clip_pauses=[],
+                clip_audio_hype=[],
+                clip_duration_ms=clip_dur_ms,
+                meme_assets=ws_memes,
+                intensity=meme_intensity,
+                used_meme_ids=set(),
+            )
+            if planned:
+                import json as _json
+
+                with get_conn(config.database_url) as conn:
+                    with conn.cursor() as cur:
+                        for ins in planned:
+                            cur.execute(
+                                """
+                                INSERT INTO clip_meme_inserts (
+                                  clip_id, meme_asset_id, trigger_ms, duration_ms, insert_mode,
+                                  audio_mix_mode, position_box, ai_rationale
+                                ) VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+                                """,
+                                (
+                                    clip_id,
+                                    ins.meme_asset_id,
+                                    int(ins.trigger_ms),
+                                    int(ins.duration_ms),
+                                    ins.insert_mode,
+                                    ins.audio_mix_mode,
+                                    _json.dumps(ins.position_box) if ins.position_box else None,
+                                    ins.ai_rationale,
+                                ),
+                            )
+                    conn.commit()
+
+        meme_files = _ensure_local_memes(planned, storage, config.work_dir / "meme_cache")
         caption_style = clip.get("caption_style") or {}
         preset_id = caption_style.get("presetId", "streamer_neon")
         overlay_cfg = caption_style.get("overlayConfig")
@@ -511,9 +684,9 @@ def rerender_single_clip(clip_id: str, config: WorkerConfig) -> None:
             source_video=ingested.local_video_path,
             start_ms=int(clip["start_ms"]),
             end_ms=int(clip["end_ms"]),
-            layout_mode=clip["layout_mode"],
-            facecam_box=clip.get("facecam_box"),
-            crop_keyframes=clip.get("crop_keyframes"),
+            layout_mode=resolved_layout,
+            facecam_box=resolved_facecam,
+            crop_keyframes=resolved_keyframes,
             clip_words=words,
             caption_preset_id=preset_id,
             meme_inserts=planned,
@@ -533,6 +706,8 @@ def rerender_single_clip(clip_id: str, config: WorkerConfig) -> None:
         storage.upload_file(out_mp4, video_key, content_type="video/mp4")
         storage.upload_file(out_jpg, thumb_key, content_type="image/jpeg")
 
+        import json as _json_out
+
         with get_conn(config.database_url) as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -540,11 +715,21 @@ def rerender_single_clip(clip_id: str, config: WorkerConfig) -> None:
                     UPDATE clips
                     SET video_r2_key = %s,
                         thumbnail_r2_key = %s,
+                        layout_mode = %s,
+                        facecam_box = %s::jsonb,
+                        crop_keyframes = %s::jsonb,
                         render_status = 'ready',
                         updated_at = NOW()
                     WHERE id = %s
                     """,
-                    (video_key, thumb_key, clip_id),
+                    (
+                        video_key,
+                        thumb_key,
+                        resolved_layout,
+                        _json_out.dumps(resolved_facecam) if resolved_facecam else None,
+                        _json_out.dumps(resolved_keyframes) if resolved_keyframes else None,
+                        clip_id,
+                    ),
                 )
             conn.commit()
     except Exception:

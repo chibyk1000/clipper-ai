@@ -172,6 +172,7 @@ def save_generated_clip(
     project_id: str,
     clip_data: Dict[str, Any],
     meme_inserts: List[Dict[str, Any]],
+    render_status: str = "ready",
 ) -> str:
     clip_id = str(uuid.uuid4())
     with get_conn(database_url) as conn:
@@ -200,9 +201,9 @@ def save_generated_clip(
                     json.dumps(clip_data["caption_style"]),
                     json.dumps(clip_data["edited_words"]),
                     clip_data["meme_intensity"],
-                    clip_data["video_r2_key"],
-                    clip_data["thumbnail_r2_key"],
-                    "ready",
+                    clip_data.get("video_r2_key"),
+                    clip_data.get("thumbnail_r2_key"),
+                    render_status,
                 ),
             )
             for ins in meme_inserts:

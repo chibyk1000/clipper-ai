@@ -2,7 +2,17 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { Download, Share2, Check, Play, Loader2, SmilePlus, Trash2 } from "lucide-react";
+import {
+  Download,
+  Share2,
+  Check,
+  Play,
+  Loader2,
+  SmilePlus,
+  Trash2,
+  AlertCircle,
+  RefreshCw,
+} from "lucide-react";
 import type { LayoutMode, MemeInsertMode } from "@clipper/shared";
 
 export interface MemeAssetOption {
@@ -45,6 +55,7 @@ export interface ClipItem {
   videoUrl: string | null;
   thumbnailUrl: string | null;
   renderStatus: string;
+  transcriptPreview?: string;
   memeInserts: ClipMemeInsertItem[];
 }
 
@@ -64,6 +75,23 @@ function formatDur(ms: number): string {
 export function ClipStudioCard({ clip, onRefresh }: Props) {
   const thumbRef = useRef<HTMLDivElement | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+
+  async function handleRetryRender() {
+    setRetrying(true);
+    try {
+      const res = await fetch(`/api/clips/${clip.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ triggerRerender: true }),
+      });
+      if (res.ok) {
+        onRefresh();
+      }
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   async function handleDeleteClip() {
     if (!confirm(`Delete clip "${clip.title}"? This removes it from storage permanently.`)) {
@@ -160,6 +188,27 @@ export function ClipStudioCard({ clip, onRefresh }: Props) {
             onEnded={() => setPlaying(false)}
             className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
           />
+        ) : clip.renderStatus === "failed" ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2.5 px-4 text-center">
+            <AlertCircle className="h-6 w-6 text-rose-400" />
+            <div className="text-xs font-semibold text-rose-200">Render failed</div>
+            <p className="text-[11px] leading-snug text-zinc-400">
+              Source video could not be fetched (e.g. expired YouTube cookies).
+            </p>
+            <button
+              type="button"
+              disabled={retrying}
+              onClick={handleRetryRender}
+              className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-[#53FC18] px-3 py-1.5 text-xs font-bold text-zinc-950 hover:brightness-110 disabled:opacity-50"
+            >
+              {retrying ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              Retry Render
+            </button>
+          </div>
         ) : (
           <div className="flex h-full items-center justify-center text-xs text-zinc-500">
             Rendering…

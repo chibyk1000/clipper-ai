@@ -371,16 +371,18 @@ export function CreateProjectForm({
         </label>
 
         <label className="grid gap-1 text-[11.5px] font-medium text-[var(--soft)]">
-          Clip Count
+          Auto-Render Clips
           <select
             value={targetClipCount}
             onChange={(e) => setTargetClipCount(Number(e.target.value))}
             className="h-9 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-xs text-white outline-none focus:border-[#53FC18]"
           >
-            <option value={2}>Top 2</option>
-            <option value={3}>Top 3</option>
-            <option value={5}>Top 5</option>
-            <option value={8}>Top 8</option>
+            <option value={2}>Top 2 (+ more detected)</option>
+            <option value={3}>Top 3 (+ more detected)</option>
+            <option value={5}>Top 5 (+ more detected)</option>
+            <option value={8}>Top 8 (+ more detected)</option>
+            <option value={12}>Top 12 (+ more detected)</option>
+            <option value={15}>Top 15 (+ more detected)</option>
           </select>
         </label>
 

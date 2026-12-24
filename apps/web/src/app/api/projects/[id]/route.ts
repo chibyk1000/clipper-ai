@@ -74,6 +74,11 @@ export async function GET(
       ...c,
       videoUrl: getMediaPublicUrl(c.videoR2Key),
       thumbnailUrl: getMediaPublicUrl(c.thumbnailR2Key),
+      transcriptPreview: (c.editedWords ?? [])
+        .map((w) => w.text)
+        .join(" ")
+        .trim()
+        .slice(0, 320),
       memeInserts: (insertsByClip.get(c.id) ?? []).map((ins) => ({
         ...ins,
         memeVideoUrl: getMediaPublicUrl(ins.memeVideoKey),

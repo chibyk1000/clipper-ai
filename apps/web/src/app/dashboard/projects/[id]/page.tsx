@@ -116,6 +116,11 @@ export default async function ProjectDetailPage({
           videoUrl: getMediaPublicUrl(c.videoR2Key),
           thumbnailUrl: getMediaPublicUrl(c.thumbnailR2Key),
           renderStatus: c.renderStatus,
+          transcriptPreview: (c.editedWords ?? [])
+            .map((w) => w.text)
+            .join(" ")
+            .trim()
+            .slice(0, 320),
           memeInserts: (insertsByClip.get(c.id) ?? []).map((ins) => ({
             id: ins.id,
             memeAssetId: ins.memeAssetId,

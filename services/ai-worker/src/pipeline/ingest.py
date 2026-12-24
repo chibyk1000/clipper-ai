@@ -41,7 +41,7 @@ def ingest_source_media(
     """
     work_dir.mkdir(parents=True, exist_ok=True)
 
-    if source_type == "upload" and source_r2_key:
+    if source_r2_key and storage.exists(source_r2_key):
         ext = Path(source_r2_key).suffix or ".mp4"
         dest = work_dir / f"source{ext}"
         storage.download_file(source_r2_key, dest)
