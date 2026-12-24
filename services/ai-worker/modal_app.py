@@ -1,19 +1,20 @@
 """
-100% Open-Source Serverless NVIDIA L4 GPU Worker for Clipper AI (Modal.com)
----------------------------------------------------------------------------
-Scales to ZERO ($0.00/hr idle) and boots a 24 GB NVIDIA L4 GPU in seconds with
-persistent Hugging Face weights cached on a Modal Volume:
-- FLUX.1 [schnell] (Apache 2.0) — 4-step image generation (~4s)
-- Wan 2.2 TI2V-5B (Apache 2.0) — open-weights Text/Image-to-Video (~30s)
-- LTX-Video (Open Weights) — ultra-fast video generation (~20s)
-- Kokoro-82M (Apache 2.0) — open-source neural voiceovers (Faceless Shorts)
-- WhisperX / faster-whisper large-v3-turbo (MIT) — word-level transcription
-- YOLO11 + FFmpeg — active-speaker & facecam reframing + meme compositing
+100% Open-Source + Runware Serverless Worker for Clipper AI (Modal.com)
+-----------------------------------------------------------------------
+Scales to ZERO ($0.00/hr idle) with two smart execution tiers:
+1. run_cpu_job (4 vCPU, 8 GB RAM — instant ~2s boot, ZERO GPU wait):
+   - Kick/Twitch/YouTube/Rumble VOD clipping, Whisper/Audio Hype, Meme Director, FFmpeg renders
+   - Runware API generations (Nano Banana, Seedance 2.5, Kling 4.0, Wan 3)
+2. run_gpu_job (24 GB+ GPU with fallback ["L4", "A10G", "L40S"] — never stalls on a single GPU pool):
+   - Self-hosted FLUX.1 [schnell] (Apache 2.0)
+   - Self-hosted Wan 2.2 TI2V-5B (Apache 2.0)
+   - Self-hosted LTX-Video (Open Weights)
+   - Self-hosted Kokoro-82M (Apache 2.0)
 
 One-time setup & deploy:
   1. pip install modal && modal setup
   2. modal secret create clipper-ai-env DATABASE_URL=... STORAGE_BACKEND=s3 S3_ENDPOINT=... S3_BUCKET=clipper-ai S3_ACCESS_KEY_ID=... S3_SECRET_ACCESS_KEY=... MODAL_WEBHOOK_SECRET=...
-  3. modal run services/ai-worker/modal_app.py::download_models   # pre-warms HF weights into Volume once!
+  3. modal run services/ai-worker/modal_app.py::download_models
   4. modal deploy services/ai-worker/modal_app.py
 """
 
@@ -29,7 +30,8 @@ SRC_DIR = str(Path(__file__).resolve().parent / "src")
 HF_CACHE_DIR = "/cache/huggingface"
 hf_volume = modal.Volume.from_name("clipper-hf-cache", create_if_missing=True)
 
-image = (
+# Base lightweight image (without local files yet so gpu_image can extend it cleanly)
+base_cpu_image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install(
         "ffmpeg",
@@ -39,8 +41,28 @@ image = (
         "libglib2.0-0",
         "espeak-ng",
         "libsndfile1",
+        "nodejs",
     )
     .pip_install(
+        "faster-whisper>=1.1.0",
+        "psycopg[binary]>=3.2.3",
+        "httpx>=0.28.1",
+        "numpy>=1.26.4",
+        "opencv-python-headless>=4.10.0.84",
+        "yt-dlp>=2024.12.13",
+        "boto3>=1.35.90",
+        "python-dotenv>=1.0.1",
+        "fastapi>=0.115.0",
+    )
+    .env({"HF_HOME": HF_CACHE_DIR, "WORKER_TMP_DIR": "/tmp/clipper-worker"})
+)
+
+# Fast-boot CPU image for VOD clipping, FFmpeg, Whisper/Audio Hype, Meme Director & Runware API
+cpu_image = base_cpu_image.add_local_dir(SRC_DIR, remote_path="/app/src")
+
+# Full CUDA GPU image for self-hosted FLUX.1 [schnell], Wan 2.2 (5B), LTX-Video & Kokoro-82M
+gpu_image = (
+    base_cpu_image.pip_install(
         "torch>=2.5.0",
         "diffusers>=0.33.0",
         "transformers>=4.49.0",
@@ -52,16 +74,7 @@ image = (
         "imageio[ffmpeg]>=2.36.0",
         "kokoro>=0.9.2",
         "soundfile>=0.13.0",
-        "faster-whisper>=1.1.0",
         "ultralytics>=8.3.0",
-        "psycopg[binary]>=3.2.3",
-        "httpx>=0.28.1",
-        "numpy>=1.26.4",
-        "opencv-python-headless>=4.10.0.84",
-        "yt-dlp>=2024.12.13",
-        "boto3>=1.35.90",
-        "python-dotenv>=1.0.1",
-        "fastapi>=0.115.0",
     )
     .env({"HF_HOME": HF_CACHE_DIR, "HF_HUB_ENABLE_HF_TRANSFER": "1"})
     .add_local_dir(SRC_DIR, remote_path="/app/src")
@@ -70,8 +83,39 @@ image = (
 ENV_SECRET = modal.Secret.from_name("clipper-ai-env")
 
 
+def _execute_worker_job(job_type: str, target_id: str, use_gpu_defaults: bool = False) -> dict:
+    import sys
+
+    sys.path.insert(0, "/app")
+    os.environ["HF_HOME"] = HF_CACHE_DIR
+    if use_gpu_defaults:
+        os.environ.setdefault("ASR_PROVIDER", "whisperx")
+        os.environ.setdefault("VISION_PROVIDER", "yolo")
+    else:
+        os.environ.setdefault("ASR_PROVIDER", "auto")
+        os.environ.setdefault("VISION_PROVIDER", "opencv")
+
+    from src.config import load_config
+    from src.pipeline.orchestrator import process_project, rerender_single_clip
+    from src.pipeline.faceless import process_ai_generation, process_faceless_short
+
+    config = load_config()
+    if job_type == "process_project":
+        process_project(target_id, config)
+    elif job_type == "rerender_clip":
+        rerender_single_clip(target_id, config)
+    elif job_type == "ai_generation":
+        process_ai_generation(target_id, config)
+    elif job_type == "faceless_short":
+        process_faceless_short(target_id, config)
+    else:
+        raise ValueError(f"Unknown job_type: {job_type}")
+
+    return {"ok": True, "jobType": job_type, "targetId": target_id}
+
+
 @app.function(
-    image=image,
+    image=gpu_image,
     timeout=1800,
     volumes={HF_CACHE_DIR: hf_volume},
 )
@@ -104,40 +148,31 @@ def download_models(include_video: bool = True) -> dict:
 
 
 @app.function(
-    image=image,
-    gpu="L4",  # 24 GB VRAM — runs FLUX.1 schnell, Wan 2.2 5B, LTX-Video, Kokoro, WhisperX & YOLO11
+    image=cpu_image,
+    cpu=4.0,
+    memory=8192,
+    timeout=900,
+    secrets=[ENV_SECRET],
+    volumes={HF_CACHE_DIR: hf_volume},
+)
+def run_cpu_job(job_type: str, target_id: str) -> dict:
+    """Instant-boot 4-vCPU container for VOD clipping, re-renders, and Runware API jobs."""
+    return _execute_worker_job(job_type, target_id, use_gpu_defaults=False)
+
+
+@app.function(
+    image=gpu_image,
+    gpu=["L4", "A10G", "L40S"],  # Multi-GPU fallback: grabs whichever 24GB+ GPU is free immediately
     timeout=900,
     secrets=[ENV_SECRET],
     volumes={HF_CACHE_DIR: hf_volume},
 )
 def run_gpu_job(job_type: str, target_id: str) -> dict:
-    import sys
-
-    sys.path.insert(0, "/app")
-    os.environ["HF_HOME"] = HF_CACHE_DIR
-    os.environ.setdefault("ASR_PROVIDER", "whisperx")
-    os.environ.setdefault("VISION_PROVIDER", "yolo")
-
-    from src.config import load_config
-    from src.pipeline.orchestrator import process_project, rerender_single_clip
-    from src.pipeline.faceless import process_ai_generation, process_faceless_short
-
-    config = load_config()
-    if job_type == "process_project":
-        process_project(target_id, config)
-    elif job_type == "rerender_clip":
-        rerender_single_clip(target_id, config)
-    elif job_type == "ai_generation":
-        process_ai_generation(target_id, config)
-    elif job_type == "faceless_short":
-        process_faceless_short(target_id, config)
-    else:
-        raise ValueError(f"Unknown job_type: {job_type}")
-
-    return {"ok": True, "jobType": job_type, "targetId": target_id}
+    """24GB+ CUDA GPU container for self-hosted FLUX.1, Wan 2.2, LTX-Video & Kokoro-82M."""
+    return _execute_worker_job(job_type, target_id, use_gpu_defaults=True)
 
 
-@app.function(image=image, secrets=[ENV_SECRET])
+@app.function(image=cpu_image, secrets=[ENV_SECRET])
 @modal.fastapi_endpoint(method="POST")
 def dispatch(payload: dict) -> dict:
     from fastapi import HTTPException
@@ -151,5 +186,16 @@ def dispatch(payload: dict) -> dict:
     if not target_id:
         raise HTTPException(status_code=400, detail="Missing targetId")
 
-    run_gpu_job.spawn(job_type, target_id)
-    return {"accepted": True, "jobType": job_type, "targetId": target_id}
+    # Route VOD clipping & re-renders to instant-boot CPU (never waits on GPU queue!).
+    # Route AI Studio & Faceless Shorts to GPU (unless Runware handles all models on CPU).
+    use_cpu = job_type in ("process_project", "rerender_clip") or (
+        bool(os.getenv("RUNWARE_API_KEY", "").strip()) and os.getenv("FORCE_GPU_GENERATION") != "true"
+    )
+    if use_cpu:
+        run_cpu_job.spawn(job_type, target_id)
+        tier = "cpu-instant"
+    else:
+        run_gpu_job.spawn(job_type, target_id)
+        tier = "gpu-fallback"
+
+    return {"accepted": True, "jobType": job_type, "targetId": target_id, "tier": tier}

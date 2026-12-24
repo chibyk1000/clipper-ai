@@ -6,6 +6,7 @@ import { db, pipelineJobs } from "@clipper/db";
 const WORKSPACE_ROOT = path.resolve(process.cwd(), "../..");
 
 async function maybeDispatchModalGpu(jobType: string, targetId: string): Promise<boolean> {
+  if (process.env.PREFER_LOCAL_WORKER === "true") return false;
   const webhookUrl = process.env.MODAL_WORKER_WEBHOOK_URL?.trim();
   if (!webhookUrl) return false;
   try {
@@ -18,7 +19,12 @@ async function maybeDispatchModalGpu(jobType: string, targetId: string): Promise
         secret: process.env.MODAL_WEBHOOK_SECRET ?? "",
       }),
     });
-    return resp.ok;
+    if (!resp.ok) {
+      console.error("[queue] Modal dispatch rejected:", resp.status, await resp.text());
+      return false;
+    }
+    const data = await resp.json().catch(() => null);
+    return Boolean(data?.accepted);
   } catch (err) {
     console.error("[queue] Modal GPU dispatch failed:", err);
     return false;

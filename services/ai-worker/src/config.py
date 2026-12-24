@@ -5,8 +5,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Load workspace root .env if present
-ROOT_DIR = Path(__file__).resolve().parents[3]
+# Load workspace root .env if present (safe inside shallow container mounts like /app/src)
+_PARENTS = Path(__file__).resolve().parents
+ROOT_DIR = _PARENTS[3] if len(_PARENTS) > 3 else _PARENTS[-1]
 load_dotenv(ROOT_DIR / ".env")
 load_dotenv(ROOT_DIR / ".env.local")
 

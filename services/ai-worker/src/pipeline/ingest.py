@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import base64
+import os
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -67,6 +70,21 @@ def ingest_source_media(
         str(dest),
     ]
 
+    # Modern yt-dlp requires a JS runtime (node/deno) for YouTube extraction
+    node_bin = shutil.which("node")
+    if node_bin:
+        yt_args.extend(["--js-runtimes", f"node:{node_bin}"])
+
+    # Optional cookies.txt (base64-encoded in YOUTUBE_COOKIES_B64) for cloud IP YouTube downloads
+    cookies_b64 = os.getenv("YOUTUBE_COOKIES_B64", "").strip()
+    if cookies_b64:
+        try:
+            cookies_path = work_dir / "cookies.txt"
+            cookies_path.write_bytes(base64.b64decode(cookies_b64))
+            yt_args.extend(["--cookies", str(cookies_path)])
+        except Exception:
+            pass
+
     if source_type in ("kick_live", "twitch_live"):
         # Capture a live rolling window (90s) when a user submits an active live channel URL on-demand
         yt_args.extend(["--downloader", "ffmpeg", "--downloader-args", "ffmpeg_i:-t 90"])
@@ -77,9 +95,11 @@ def ingest_source_media(
         _run_yt_dlp(yt_args)
     except subprocess.CalledProcessError as exc:
         err = (exc.stderr or exc.stdout or str(exc)).strip()
+        # Keep the tail of stderr so actual ERROR: lines aren't hidden behind WARNING: lines
+        err_tail = err[-450:] if len(err) > 450 else err
         raise RuntimeError(
             f"Failed to ingest stream from {source_type} ({source_url}). "
-            f"Platform may be offline, geo-restricted, or require auth cookies. Details: {err[:300]}"
+            f"Details: {err_tail}"
         ) from exc
 
     if not dest.exists():
