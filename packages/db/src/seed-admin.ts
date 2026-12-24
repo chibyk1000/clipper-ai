@@ -15,10 +15,23 @@ function hashPassword(password: string): string {
   return `${salt}:${derived}`;
 }
 
+function cleanEnvVal(raw: string | undefined, fallback: string): string {
+  if (!raw) return fallback;
+  let val = raw.trim();
+  if (val.endsWith("\\")) val = val.slice(0, -1).trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  return val || fallback;
+}
+
 export async function seedSuperAdmin(): Promise<void> {
-  const email = (process.env.ADMIN_EMAIL || "admin@clipper.ai").trim().toLowerCase();
-  const password = process.env.ADMIN_PASSWORD || "Admin1234!";
-  const name = (process.env.ADMIN_NAME || "Super Admin").trim();
+  const email = cleanEnvVal(process.env.ADMIN_EMAIL, "admin@clipper.ai").toLowerCase();
+  const password = cleanEnvVal(process.env.ADMIN_PASSWORD, "Admin1234!");
+  const name = cleanEnvVal(process.env.ADMIN_NAME, "Super Admin");
   const unlimitedSeconds = 60 * 100000; // 100,000 processing minutes
 
   let [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
